@@ -134,6 +134,9 @@
       [t("r_record"), data.note || "—"],
     ];
     req.replaceChildren(...rows.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]));
+    if (p.complex_id) {  // §17.2: link to the house passport
+      req.querySelector("dd").replaceChildren(el("a", { href: "/complex/" + encodeURIComponent(p.complex_id), text: data.complex_label || p.complex_id }));
+    }
 
     const flags = document.getElementById("flags");
     flags.replaceChildren(...(p.flags.length ? p.flags.map((f) => el("li", {

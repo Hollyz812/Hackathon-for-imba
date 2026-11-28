@@ -6,13 +6,14 @@ OUT      ?= predictions_val.jsonl
 LABELS   ?= data/labels_val.jsonl
 BASELINE_OUT ?= baseline_val.jsonl
 
-.PHONY: predict test metrics baseline metrics-baseline schemas bot web
+.PHONY: predict test metrics baseline metrics-baseline schemas bot web db-import
 
 predict:   ; "$(PYTHON)" -m adal.cli check --listings "$(LISTINGS)" --registry "$(REGISTRY)" --prices "$(PRICES)" --out "$(OUT)" && "$(PYTHON)" -m adal.cli validate --listings "$(LISTINGS)" --predictions "$(OUT)"
 test:      ; "$(PYTHON)" -m pytest -q
 metrics:   ; "$(PYTHON)" -m adal.cli metrics --predictions "$(OUT)" --labels "$(LABELS)"
 baseline:  ; "$(PYTHON)" -m adal.cli baseline --listings "$(LISTINGS)" --registry "$(REGISTRY)" --prices "$(PRICES)" --out "$(BASELINE_OUT)"
 metrics-baseline: ; "$(PYTHON)" -m adal.cli metrics --predictions "$(BASELINE_OUT)" --labels "$(LABELS)"
+db-import: ; "$(PYTHON)" -m adal.cli db-import --listings "$(LISTINGS)" --predictions "$(OUT)" --registry "$(REGISTRY)"
 schemas:   ; "$(PYTHON)" -m adal.cli schemas
 PORT     ?= 8000
 bot:       ; ADAL_REGISTRY="$(REGISTRY)" ADAL_PRICES="$(PRICES)" "$(PYTHON)" -m bot.main

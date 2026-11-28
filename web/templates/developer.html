@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_macros.html" import t, tl, listings_table %}
+{% block title %}{{ d.names|join(", ") or d.bin }}{% endblock %}
+{% block main %}
+<section class="sheet passport">
+  <div class="case-meta mono">{{ t("ЗАСТРОЙЩИК", "ҚҰРЫЛЫС САЛУШЫ") }} · {{ t("БИН", "БСН") }} {{ d.bin }}</div>
+  <h1>{{ d.names|join(" / ") or d.bin }}</h1>
+  <p class="hint">{{ t("Только данные юрлица из реестра. Данные физлиц не показываются.", "Тек тізілімдегі заңды тұлға деректері. Жеке тұлғалардың деректері көрсетілмейді.") }}</p>
+</section>
+
+<section class="sheet">
+  <h3>{{ t("Корпуса в реестре", "Тізілімдегі корпустар") }} · {{ d.corpus|length }} · {{ t("на", "") }} {{ d.today }}</h3>
+  <div class="table-wrap">
+  <table class="journal">
+    <thead><tr><th>{{ t("ЖК / корпус", "ТҮК / корпус") }}</th><th>{{ t("Стадия", "Кезеңі") }}</th>
+      <th>{{ t("Основание", "Негіз") }}</th><th>source_ref</th></tr></thead>
+    <tbody>
+    {% for c in d.corpus %}
+      <tr><td><a href="/complex/{{ c.complex_id }}">{{ c.label }}</a><span class="lid">{{ c.complex_id }}</span></td>
+        <td>{{ tl(c.status_l) if c.status_l else t("нет действующей записи", "қолданыстағы жазба жоқ") }}</td>
+        <td><span class="basis b-{{ c.basis }}">{{ tl(c.basis_l) }}</span></td>
+        <td class="mono">{{ c.source_ref or "—" }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="windows">
+  {% for days in (7, 30) %}{% set w = d.windows[days] %}
+  <div class="sheet">
+    <h3>{{ t("Объявления за", "Хабарландырулар,") }} {{ days }} {{ t("дней", "күн") }} · {{ w.total }}</h3>
+    <ul class="mini-counts">
+      {% for r, n in w.risks.items() %}<li class="r-{{ r }}"><b>{{ n }}</b> {{ tl(RISK.get(r)) }}</li>{% endfor %}
+    </ul>
+    {% if w.flags %}<ul class="chips">{% for f, n in w.flags %}<li class="chip" title="{{ f }}">{{ tl(FLAG.get(f)) }} · {{ n }}</li>{% endfor %}</ul>
+    {% else %}<p class="hint">{{ t("Признаков нет", "Белгілер жоқ") }}</p>{% endif %}
+  </div>
+  {% endfor %}
+</section>
+
+<section class="sheet">
+  <h3>{{ t("Объявления за 30 дней", "30 күндегі хабарландырулар") }}</h3>
+  {% if d.listings %}<div class="table-wrap">{{ listings_table(d.listings, RISK, FLAG, show_complex=True) }}</div>
+  {% else %}<p class="hint">{{ t("За 30 дней объявлений по корпусам застройщика не проверялось.", "30 күнде құрылыс салушы корпустары бойынша хабарландыру тексерілмеген.") }}</p>{% endif %}
+</section>
+{% endblock %}

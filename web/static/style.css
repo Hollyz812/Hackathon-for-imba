@@ -172,3 +172,33 @@ table.journal { width: 100%; border-collapse: collapse; font-size: .9rem; }
   .trace li { transition: none; }
   mark.hl, .orig-img .marks i { transition: none; }
 }
+
+/* bilingual server-rendered pages (§17.2): i18n.js sets <html lang> */
+html[lang="kk"] .lang-ru, html:not([lang="kk"]) .lang-kk { display: none; }
+
+/* passport & developer */
+.passport h1 { margin-bottom: .4em; }
+.passport .req { margin-bottom: 14px; }
+.now-box { border-left: 5px solid var(--c, var(--gray)); background: #fff; border-radius: var(--radius); padding: 12px 16px; }
+.b-confirmed_absent { --c: var(--red); }
+.b-permit, .b-guarantee { --c: var(--green); }
+.b-unknown { --c: var(--gray); }
+.now-box.s-completed { --c: var(--gray); }
+.now-box.s-problem { --c: var(--yellow); }
+.basis { color: var(--c, var(--ink)); font-weight: 600; }
+section.sheet + section, section + section.sheet { margin-top: 16px; }
+.tl { position: relative; padding: 6px 0 4px; margin: 6px 0 4px; border-bottom: 1.5px solid var(--line); }
+.tl-lane { position: relative; height: 22px; margin-bottom: 6px; }
+.tl-bar { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: var(--c, var(--gray)); opacity: .55; }
+.tl-bar.s-completed { background: repeating-linear-gradient(45deg, var(--gray), var(--gray) 6px, #9a9a9a 6px, #9a9a9a 12px); }
+.tl-bar.active { opacity: .95; outline: 2px solid var(--ink); outline-offset: 1px; }
+.tl-today { position: absolute; top: -4px; bottom: -4px; border-left: 2px dashed var(--ink); }
+.tl-today span { position: absolute; top: -16px; left: 4px; font-size: .7rem; white-space: nowrap; }
+.tl-today.near-end span { left: auto; right: 4px; }
+.tl-axis { display: flex; justify-content: space-between; color: var(--muted); margin-bottom: 12px; }
+.active-row td { background: rgba(31,122,77,.06); }
+.windows { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+.mini-counts { list-style: none; padding: 0; margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.mini-counts li { color: var(--c); font-size: .88rem; }
+.mini-counts b { font: 700 1.3rem var(--narrow); margin-right: 2px; }
+@media (max-width: 900px) { .windows { grid-template-columns: 1fr; } }

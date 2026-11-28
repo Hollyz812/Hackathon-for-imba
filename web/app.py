@@ -13,12 +13,16 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+import re
+
+from adal.db import Store, utcnow
+from adal.io import warn
 from adal.models import parse_date
 from xray import render as render_mod
 from xray.ocr import OCRUnavailable
 from xray.service import Checker, CheckResult, split_advice, verdict
 
-from . import journal
+from . import journal, passport
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_UPLOAD = 15 * 1024 * 1024
@@ -27,6 +31,25 @@ app = FastAPI(title="Adal Baspana — Рентген сделки", docs_url=Non
 app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="static")
 templates = Jinja2Templates(directory=os.path.join(HERE, "templates"))
 checker = Checker()
+_store: Optional[Store] = None
+
+
+def get_store() -> Store:
+    """var/adal.db (ADAL_DB), created and migrated on first use."""
+    global _store
+    if _store is None:
+        _store = Store()
+    return _store
+
+
+def save_check(res: CheckResult, source: str) -> Optional[int]:
+    """Anonymize + store a check (§17.2). A storage error never breaks the answer to the user."""
+    try:
+        return get_store().save_check(res.text, res.prediction, source=source, registry=checker.ctx.registry,
+                                      listing_date=res.date)
+    except Exception as e:  # noqa: BLE001
+        warn(f"web: could not store the check: {e!r}")
+        return None
 
 
 def _png_data_url(res: CheckResult) -> Optional[str]:
@@ -93,7 +116,10 @@ async def api_check(text: str = Form(""), file: Optional[UploadFile] = File(None
         res = await run_in_threadpool(checker.check_text, text, d, **fields)
     else:
         raise HTTPException(400, "Нужен текст или картинка")
-    return Response(orjson.dumps(payload(res)), media_type="application/json")
+    out = payload(res)
+    if not res.garbage:
+        out["check_id"] = save_check(res, "web")
+    return Response(orjson.dumps(out), media_type="application/json")
 
 
 async def _read_jsonl(f: Optional[UploadFile]) -> list[dict]:
@@ -134,3 +160,27 @@ async def api_journal_xlsx(predictions: UploadFile = File(...), listings: Option
     return Response(journal.to_xlsx(rows),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": 'attachment; filename="journal.xlsx"'})
+
+
+# -- §17.2 house passport and developer page ---------------------------------------------------
+def _labels() -> dict:
+    return {"RISK": passport.RISK, "FLAG": passport.FLAG}
+
+
+@app.get("/complex/{complex_id}", response_class=HTMLResponse)
+def complex_page(request: Request, complex_id: str):
+    p = passport.complex_passport(checker.ctx.registry, get_store(), complex_id, dt.date.today())
+    ctx = {"page": "complex", "info": checker.registry_info(), **_labels()}
+    if p is None:
+        return templates.TemplateResponse(request, "notfound.html", {**ctx, "what": complex_id}, status_code=404)
+    return templates.TemplateResponse(request, "complex.html", {**ctx, "p": p})
+
+
+@app.get("/developer/{bin_}", response_class=HTMLResponse)
+def developer_page(request: Request, bin_: str):
+    ctx = {"page": "developer", "info": checker.registry_info(), **_labels()}
+    d = passport.developer_page(checker.ctx.registry, get_store(), bin_, utcnow()) \
+        if re.fullmatch(r"\d{12}", bin_) else None
+    if d is None:
+        return templates.TemplateResponse(request, "notfound.html", {**ctx, "what": bin_}, status_code=404)
+    return templates.TemplateResponse(request, "developer.html", {**ctx, "d": d})

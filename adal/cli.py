@@ -153,6 +153,28 @@ def baseline(listings: str = typer.Option(...), registry: str = typer.Option("da
     print(f"[adal] baseline: {len(preds)} predictions → {out}", file=sys.stderr)
 
 
+@app.command("db-import")
+def db_import(listings: str = typer.Option(...), predictions: str = typer.Option(...),
+              registry: Optional[str] = typer.Option(None), db: Optional[str] = typer.Option(None),
+              source: str = typer.Option("import")):
+    """Store predictions + their listings (anonymized) in var/adal.db for the passport pages (§17.2)."""
+    from .db import Store
+    lst = {it.listing_id: it for it in _load_listings(listings)}
+    reg = load_registry(registry) if registry else None
+    store = Store(db)
+    n = skipped = 0
+    for p in read_jsonl(predictions):
+        it = lst.get(str(p.get("listing_id")))
+        if it is None:
+            skipped += 1
+            continue
+        store.save_check(it.text, p, source=source, registry=reg, listing_date=it.date)
+        n += 1
+    if skipped:
+        warn(f"db-import: {skipped} prediction(s) without a listing text skipped")
+    print(f"[adal] db-import: {n} checks → {store.path}", file=sys.stderr)
+
+
 @app.command()
 def schemas(out_dir: str = "schemas"):
     """Regenerate JSON Schemas from the pydantic models."""

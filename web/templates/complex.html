@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_macros.html" import t, tl, ref, listings_table %}
+{% block title %}{{ p.label }}{% endblock %}
+{% block main %}
+<section class="sheet passport">
+  <div class="case-meta mono">{{ t("ПАСПОРТ ДОМА", "ҮЙ ПАСПОРТЫ") }} · {{ p.complex_id }}</div>
+  <h1>{{ p.label }}</h1>
+  <dl class="req">
+    <dt>{{ t("Адрес", "Мекенжай") }}</dt><dd>{{ p.address or "—" }}</dd>
+    <dt>{{ t("Застройщик", "Құрылыс салушы") }}</dt>
+    <dd>{% if p.developer_bin %}<a href="/developer/{{ p.developer_bin }}">{{ p.developer or p.developer_bin }}</a>, {{ t("БИН", "БСН") }} {{ p.developer_bin }}{% else %}{{ p.developer or "—" }}{% endif %}</dd>
+    <dt>{{ t("Названия в реестре", "Тізілімдегі атаулар") }}</dt><dd>{{ p.names|join(" · ") or "—" }}</dd>
+  </dl>
+  {% if p.active %}
+  <div class="now-box b-{{ p.active.basis }} s-{{ p.active.status }}">
+    <b>{{ t("На сегодня", "Бүгін") }}, {{ p.today }}:</b> {{ tl(p.active.status_l) }}; {{ tl(p.active.basis_l) }}
+    <span class="mono small">({{ ref(p.active.source_ref, p.active.source_is_url) }} · {{ t("с", "бастап") }} {{ p.active.from }})</span>
+  </div>
+  {% else %}
+  <div class="now-box b-unknown"><b>{{ t("На сегодня", "Бүгін") }}, {{ p.today }}:</b>
+    {{ t("действующей записи в реестре нет", "тізілімде қолданыстағы жазба жоқ") }}</div>
+  {% endif %}
+</section>
+
+<section class="sheet">
+  <h3>{{ t("Записи реестра по датам", "Тізілім жазбалары күндер бойынша") }}</h3>
+  <div class="tl" role="img" aria-label="timeline">
+    {% for r in p.timeline %}
+      <div class="tl-lane"><div class="tl-bar b-{{ r.basis }} s-{{ r.status }}{% if r.active %} active{% endif %}"
+        style="left:{{ '%.2f'|format(r.left) }}%;width:{{ '%.2f'|format(r.width) }}%"
+        title="{{ r.from }} → {{ r.to or '…' }}"></div></div>
+    {% endfor %}
+    <div class="tl-today{{ ' near-end' if p.axis.today > 80 }}" style="left:{{ '%.2f'|format(p.axis.today) }}%"><span class="mono">{{ t("сегодня", "бүгін") }}</span></div>
+  </div>
+  <div class="tl-axis mono small"><span>{{ p.axis.from }}</span><span>{{ p.axis.to }}</span></div>
+  <div class="table-wrap">
+  <table class="journal">
+    <thead><tr>
+      <th>{{ t("Период", "Кезең") }}</th><th>{{ t("Стадия", "Кезеңі") }}</th><th>{{ t("Основание", "Негіз") }}</th>
+      <th>source_ref</th><th>document_ref</th>
+    </tr></thead>
+    <tbody>
+    {% for r in p.timeline %}
+      <tr class="{{ 'active-row' if r.active }}">
+        <td class="mono">{{ r.from }} → {% if r.to %}{{ r.to }}{% else %}{{ t("по н. в.", "қазірге дейін") }}{% endif %}
+          {% if r.active %}<span class="chip info">{{ t("действует", "қолданыста") }}</span>{% endif %}</td>
+        <td>{{ tl(r.status_l) }}</td>
+        <td><span class="basis b-{{ r.basis }}">{{ tl(r.basis_l) }}</span></td>
+        <td class="mono">{{ ref(r.source_ref, r.source_is_url) }}</td>
+        <td class="mono">{{ ref(r.document_ref, r.document_is_url) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="sheet">
+  <h3>{{ t("Проверенные объявления по этому корпусу", "Осы корпус бойынша тексерілген хабарландырулар") }} · {{ p.listings|length }}</h3>
+  {% if p.listings %}
+    <div class="table-wrap">{{ listings_table(p.listings, RISK, FLAG) }}</div>
+    <p class="hint">{{ t("Контакты в текстах скрыты: <phone>, <name>, <url>.", "Мәтіндердегі байланыстар жасырылған: <phone>, <name>, <url>.") }}</p>
+  {% else %}
+    <p class="hint">{{ t("Объявления по этому корпусу ещё не проверялись.", "Бұл корпус бойынша хабарландырулар әлі тексерілмеген.") }}</p>
+  {% endif %}
+</section>
+{% endblock %}

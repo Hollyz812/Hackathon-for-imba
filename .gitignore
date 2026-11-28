@@ -8,3 +8,4 @@ baseline_*.jsonl
 *.stats.json
 metrics_*.json
 .claude/
+var/

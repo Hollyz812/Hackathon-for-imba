@@ -23,6 +23,8 @@ from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from adal.config import env
+from adal.db import Store
+from adal.io import warn
 from adal.models import parse_date
 from xray.ocr import OCRUnavailable
 from xray.service import Checker, CheckResult, split_advice, verdict
@@ -126,9 +128,26 @@ async def play_trace(status: Message, trace: list[dict]) -> None:
             await asyncio.sleep(TRACE_STEP_S)
 
 
+_store: Optional[Store] = None
+
+
+def save_check(res: CheckResult) -> Optional[int]:
+    """Anonymize + store the check in var/adal.db (§17.2); never breaks the reply."""
+    global _store
+    try:
+        if _store is None:
+            _store = Store()
+        return _store.save_check(res.text, res.prediction, source="bot", registry=checker.ctx.registry,
+                                 listing_date=res.date)
+    except Exception as e:  # noqa: BLE001
+        warn(f"bot: could not store the check: {e!r}")
+        return None
+
+
 async def send_result(message: Message, res: CheckResult, status: Optional[Message] = None) -> None:
     if status is not None and res.trace:
         await play_trace(status, res.trace)
+    save_check(res)
     rid = remember(res)
     await message.answer_photo(BufferedInputFile(res.png(), "xray.png"), caption=photo_caption(res))
     await message.answer(advice_html(res.prediction, "ru"), reply_markup=keyboard(rid, "ru"))

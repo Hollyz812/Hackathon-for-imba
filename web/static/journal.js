@@ -57,7 +57,9 @@
       if (r.snippet) quote.append(markedText(r.snippet, r.mark ? [r.mark] : []));
       const tr = el("tr", { class: "r-" + r.risk },
         el("td", {}, el("span", { class: "badge", text: lbl("risk", r.risk) })),
-        el("td", {}, r.complex_label || (r.match_status === "not_found" ? lbl("match", "not_found") : "—"),
+        el("td", {}, r.complex_id
+          ? el("a", { href: "/complex/" + encodeURIComponent(r.complex_id), text: r.complex_label || r.complex_id })
+          : (r.match_status === "not_found" ? lbl("match", "not_found") : "—"),
           el("span", { class: "lid", text: r.listing_id + (r.complex_id ? " · " + r.complex_id : "") })),
         el("td", {}, el("ul", { class: "chips" }, ...r.flags.map((f) => el("li", { class: "chip", title: f, text: lbl("flag", f) })))),
         quote,

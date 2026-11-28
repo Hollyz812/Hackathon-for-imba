@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% from "_macros.html" import t %}
+{% block title %}Не найдено · Табылмады{% endblock %}
+{% block main %}
+<section class="sheet passport">
+  <h1>{{ t("Не найдено в реестре", "Тізілімде табылмады") }}</h1>
+  <p class="mono">{{ what }}</p>
+  <p class="hint">{{ t("Проверьте номер или вернитесь к проверке объявления.", "Нөмірді тексеріңіз немесе хабарландыруды тексеруге оралыңыз.") }} <a href="/">←</a></p>
+</section>
+{% endblock %}

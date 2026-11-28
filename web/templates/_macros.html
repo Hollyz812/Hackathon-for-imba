@@ -1,0 +1,26 @@
+{# bilingual text; i18n.js sets <html lang>, CSS shows one of them #}
+{% macro t(ru, kk) %}<span class="lang-ru">{{ ru }}</span><span class="lang-kk">{{ kk }}</span>{% endmacro %}
+{% macro tl(pair) %}{% if pair %}{{ t(pair[0], pair[1]) }}{% else %}—{% endif %}{% endmacro %}
+{% macro snip(r) %}{% if r.mark %}{{ r.snippet[:r.mark[0]] }}<mark class="hl on">{{ r.snippet[r.mark[0]:r.mark[1]] }}</mark>{{ r.snippet[r.mark[1]:] }}{% else %}{{ r.snippet }}{% endif %}{% endmacro %}
+{% macro ref(val, is_url) %}{% if val %}{% if is_url %}<a href="{{ val }}" target="_blank" rel="noopener">{{ val }}</a>{% else %}{{ val }}{% endif %}{% else %}—{% endif %}{% endmacro %}
+{% macro listings_table(rows, RISK, FLAG, show_complex=False) %}
+<table class="journal">
+  <thead><tr>
+    <th>{{ t("Проверено", "Тексерілді") }}</th><th>{{ t("Уровень", "Деңгей") }}</th>
+    {% if show_complex %}<th>{{ t("ЖК / корпус", "ТҮК / корпус") }}</th>{% endif %}
+    <th>{{ t("Признаки", "Белгілер") }}</th><th>{{ t("Цитата", "Дәйексөз") }}</th><th>{{ t("Источник", "Көзі") }}</th>
+  </tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr class="r-{{ r.risk }}">
+      <td class="mono">{{ r.received }}</td>
+      <td><span class="badge">{{ tl(RISK.get(r.risk)) }}</span></td>
+      {% if show_complex %}<td><a href="/complex/{{ r.complex_id }}">{{ r.complex_label }}</a></td>{% endif %}
+      <td><ul class="chips">{% for f in r.flags %}<li class="chip" title="{{ f }}">{{ tl(FLAG.get(f)) }}</li>{% endfor %}</ul></td>
+      <td class="quote">{{ snip(r) }}</td>
+      <td class="mono">{{ r.source }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}

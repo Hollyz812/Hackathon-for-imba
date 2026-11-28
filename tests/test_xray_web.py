@@ -86,12 +86,14 @@ def test_ocr_roundtrip_latin():
 
 # -- web ----------------------------------------------------------------------------------------
 @pytest.fixture(scope="module")
-def client(checker):
+def client(checker, tmp_path_factory):
     pytest.importorskip("fastapi")
     pytest.importorskip("openpyxl")
     from fastapi.testclient import TestClient
+    from adal.db import Store
     from web import app as web_app
     web_app.checker = checker
+    web_app._store = Store(str(tmp_path_factory.mktemp("db") / "adal.db"))
     return TestClient(web_app.app)
 
 
