@@ -4,3 +4,12 @@ orjson==3.13.0
 typer==0.29.3
 httpx==0.29.0
 pytest==9.2.0
+# step 8: xray, bot, web
+Pillow==13.0.0
+pytesseract==0.3.13
+aiogram==3.34.0
+fastapi==0.165.0
+uvicorn==0.55.0
+Jinja2==3.1.6
+python-multipart==0.0.34
+openpyxl==3.1.5

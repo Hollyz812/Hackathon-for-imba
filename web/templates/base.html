@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Рентген сделки{% endblock %} · Adal Baspana</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=PT+Mono&family=PT+Sans+Narrow:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+  {% block head %}{% endblock %}
+</head>
+<body class="page-{{ page }}">
+  <header class="topbar">
+    <a class="brand" href="/"><span class="brand-mark">AB</span><span class="brand-name">Adal Baspana</span>
+      <span class="brand-sub" data-i18n="brand_sub">Рентген сделки</span></a>
+    <nav>
+      <a href="/" class="{{ 'on' if page == 'buyer' }}" data-i18n="nav_buyer">Покупателю</a>
+      <a href="/journal" class="{{ 'on' if page == 'journal' }}" data-i18n="nav_journal">Журнал специалиста</a>
+      <button id="langBtn" class="lang" type="button" aria-label="Тіл / Язык">ҚАЗ</button>
+    </nav>
+  </header>
+  <div class="registry-line mono">
+    {% if info.complexes %}
+      <span data-i18n="reg_label">Реестр</span>: {{ info.complexes }} <span data-i18n="reg_objects">корпусов</span>{% if info.snapshot %} · <span data-i18n="reg_latest">последняя запись</span> {{ info.snapshot }}{% endif %}
+    {% else %}
+      <span class="warn" data-i18n="reg_empty">Реестр не загружен — проверка по реестру недоступна (ADAL_REGISTRY)</span>
+    {% endif %}
+  </div>
+  <main class="wrap">{% block main %}{% endblock %}</main>
+  <footer class="foot mono"><span data-i18n="foot">Предварительная проверка по открытым данным. Не является юридическим заключением.</span></footer>
+  <script src="/static/i18n.js"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

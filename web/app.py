@@ -1,0 +1,136 @@
+"""Web (CLAUDE.md §13): `/` buyer page, `/journal` specialist journal. Run: `make web`."""
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import os
+from typing import Optional
+
+import orjson
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from adal.models import parse_date
+from xray import render as render_mod
+from xray.ocr import OCRUnavailable
+from xray.service import Checker, CheckResult, split_advice, verdict
+
+from . import journal
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MAX_UPLOAD = 15 * 1024 * 1024
+
+app = FastAPI(title="Adal Baspana — Рентген сделки", docs_url=None, redoc_url=None)
+app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="static")
+templates = Jinja2Templates(directory=os.path.join(HERE, "templates"))
+checker = Checker()
+
+
+def _png_data_url(res: CheckResult) -> Optional[str]:
+    if res.image is None:
+        return None
+    return "data:image/png;base64," + base64.b64encode(res.png()).decode()
+
+
+def payload(res: CheckResult) -> dict:
+    if res.garbage:
+        return {"garbage": True, "source": res.source, "text": res.text, "ocr_quality": res.ocr_quality}
+    pred = res.prediction
+    spans = res.spans()
+    boxes = []
+    if res.source == "image" and res.image_size:
+        w, h = res.image_size
+        boxes = [[x0 / w * 100, y0 / h * 100, (x1 - x0) / w * 100, (y1 - y0) / h * 100]
+                 for x0, y0, x1, y1 in render_mod.marked_boxes(res.words, spans)]
+    adv = {}
+    for lang in ("ru", "kk"):
+        head, qs = split_advice(pred.get(f"advice_{lang}") or "")
+        adv[lang] = {"head": head, "questions": qs}
+    return {
+        "garbage": False, "source": res.source, "text": res.text, "spans": spans, "boxes": boxes,
+        "prediction": pred, "verdict": {"ru": verdict(pred["risk"], "ru"), "kk": verdict(pred["risk"], "kk")},
+        "advice": adv, "note": res.note, "complex_label": res.complex_label,
+        "date": res.date.isoformat() if res.date else None, "ocr_quality": res.ocr_quality,
+        "card": _png_data_url(res),
+    }
+
+
+@app.get("/", response_class=HTMLResponse)
+def buyer(request: Request):
+    return templates.TemplateResponse(request, "buyer.html", {"page": "buyer", "info": checker.registry_info()})
+
+
+@app.get("/journal", response_class=HTMLResponse)
+def journal_page(request: Request):
+    return templates.TemplateResponse(request, "journal.html", {"page": "journal", "info": checker.registry_info()})
+
+
+@app.get("/api/info")
+def info():
+    return checker.registry_info()
+
+
+@app.post("/api/check")
+async def api_check(text: str = Form(""), file: Optional[UploadFile] = File(None), date: str = Form(""),
+                    price_kzt: str = Form(""), area_m2: str = Form(""), district_id: str = Form("")):
+    d = parse_date(date) or dt.date.today()
+    fields = {k: v.strip() for k, v in (("price_kzt", price_kzt), ("area_m2", area_m2),
+                                        ("district_id", district_id)) if v and v.strip()}
+    if file is not None and file.filename:
+        data = await file.read()
+        if len(data) > MAX_UPLOAD:
+            raise HTTPException(413, "Файл больше 15 МБ")
+        try:
+            res = await run_in_threadpool(checker.check_image, data, d, **fields)
+        except OCRUnavailable as e:
+            return JSONResponse({"error": "ocr_unavailable", "detail": str(e)}, status_code=503)
+        except Exception as e:  # noqa: BLE001  – broken image etc.
+            return JSONResponse({"error": "bad_image", "detail": str(e)}, status_code=400)
+    elif text.strip():
+        res = await run_in_threadpool(checker.check_text, text, d, **fields)
+    else:
+        raise HTTPException(400, "Нужен текст или картинка")
+    return Response(orjson.dumps(payload(res)), media_type="application/json")
+
+
+async def _read_jsonl(f: Optional[UploadFile]) -> list[dict]:
+    if f is None or not f.filename:
+        return []
+    out = []
+    for line in (await f.read()).decode("utf-8-sig", errors="replace").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = orjson.loads(line)
+        except orjson.JSONDecodeError:
+            continue
+        if isinstance(obj, dict):
+            out.append(obj)
+    return out
+
+
+async def _journal(predictions: UploadFile, listings: Optional[UploadFile]) -> dict:
+    preds = await _read_jsonl(predictions)
+    if not preds:
+        raise HTTPException(400, "predictions.jsonl пуст или не прочитан")
+    lst = {str(x.get("listing_id")): x for x in await _read_jsonl(listings)}
+    return journal.build(preds, lst, checker.ctx.registry)
+
+
+@app.post("/api/journal")
+async def api_journal(predictions: UploadFile = File(...), listings: Optional[UploadFile] = File(None)):
+    return Response(orjson.dumps(await _journal(predictions, listings)), media_type="application/json")
+
+
+@app.post("/api/journal.xlsx")
+async def api_journal_xlsx(predictions: UploadFile = File(...), listings: Optional[UploadFile] = File(None),
+                           flags: str = Form(""), risks: str = Form("")):
+    j = await _journal(predictions, listings)
+    rows = journal.filter_rows(j["rows"], [f for f in flags.split(",") if f], [r for r in risks.split(",") if r])
+    return Response(journal.to_xlsx(rows),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="journal.xlsx"'})

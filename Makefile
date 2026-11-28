@@ -14,5 +14,6 @@ metrics:   ; "$(PYTHON)" -m adal.cli metrics --predictions "$(OUT)" --labels "$(
 baseline:  ; "$(PYTHON)" -m adal.cli baseline --listings "$(LISTINGS)" --registry "$(REGISTRY)" --prices "$(PRICES)" --out "$(BASELINE_OUT)"
 metrics-baseline: ; "$(PYTHON)" -m adal.cli metrics --predictions "$(BASELINE_OUT)" --labels "$(LABELS)"
 schemas:   ; "$(PYTHON)" -m adal.cli schemas
-bot:       ; "$(PYTHON)" -m bot.main
-web:       ; uvicorn web.app:app --host 0.0.0.0 --port 8000
+PORT     ?= 8000
+bot:       ; ADAL_REGISTRY="$(REGISTRY)" ADAL_PRICES="$(PRICES)" "$(PYTHON)" -m bot.main
+web:       ; ADAL_REGISTRY="$(REGISTRY)" ADAL_PRICES="$(PRICES)" "$(PYTHON)" -m uvicorn web.app:app --host 0.0.0.0 --port $(PORT)

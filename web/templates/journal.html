@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Журнал специалиста{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+{% endblock %}
+{% block main %}
+<section class="sheet intake">
+  <h1 data-i18n="journal_title">Журнал специалиста</h1>
+  <p class="lead" data-i18n="journal_lead">Загрузите predictions.jsonl (выход make predict) и исходный listings.jsonl — получите реестр дел, отсортированный по уровню риска.</p>
+  <form id="jForm" class="jform">
+    <label class="filebox"><span class="mono">predictions.jsonl</span><input type="file" name="predictions" accept=".jsonl,.json,.txt" required></label>
+    <label class="filebox"><span class="mono">listings.jsonl</span> <small data-i18n="optional">необязательно</small><input type="file" name="listings" accept=".jsonl,.json,.txt"></label>
+    <button class="btn primary" type="submit" data-i18n="open">Открыть журнал</button>
+    <span id="jStatus" class="status" role="status"></span>
+  </form>
+</section>
+
+<section id="jView" hidden>
+  <div id="counters" class="counters"></div>
+  <div id="map" class="map sheet" hidden></div>
+  <div class="toolbar">
+    <div><span class="mono small" data-i18n="filter_flags">Фильтр по признакам:</span> <span id="flagFilter" class="chips inline"></span></div>
+    <button id="xlsx" class="btn" type="button">Excel</button>
+  </div>
+  <div class="table-wrap sheet">
+    <table class="journal">
+      <thead><tr>
+        <th data-i18n="th_risk">Уровень</th><th data-i18n="th_obj">ЖК / корпус</th><th data-i18n="th_flags">Признаки</th>
+        <th data-i18n="th_quote">Цитата</th><th>source_ref</th><th data-i18n="th_date">Дата</th>
+      </tr></thead>
+      <tbody id="jBody"></tbody>
+    </table>
+    <p id="jEmpty" class="hint" hidden data-i18n="empty">Нет строк под выбранный фильтр.</p>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="/static/journal.js"></script>
+{% endblock %}

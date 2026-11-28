@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="sheet intake">
+  <h1 data-i18n="intake_title">Проверить объявление</h1>
+  <p class="lead" data-i18n="intake_lead">Вставьте текст объявления или перетащите скриншот. Сверим с реестром на дату и покажем доказательства.</p>
+  <form id="checkForm" autocomplete="off">
+    <div class="input-grid">
+      <textarea id="text" name="text" rows="8" data-i18n-ph="text_ph"
+        placeholder="Например: ЖК Демо, корпус 1. Бронь за 500 000 тенге, успейте!"></textarea>
+      <label id="drop" class="drop" tabindex="0">
+        <input id="file" type="file" accept="image/*" hidden>
+        <span class="drop-icon" aria-hidden="true">⤓</span>
+        <span class="drop-text" data-i18n="drop">Перетащите скриншот сюда, вставьте (Ctrl+V) или нажмите</span>
+        <img id="preview" alt="" hidden>
+        <button id="clearFile" type="button" class="link" hidden data-i18n="clear_file">убрать картинку</button>
+      </label>
+    </div>
+    <details class="extra">
+      <summary data-i18n="extra">Дата проверки, цена, площадь, район</summary>
+      <div class="extra-grid">
+        <label><span data-i18n="f_date">Дата</span><input type="date" name="date" id="date"></label>
+        <label><span data-i18n="f_price">Цена, ₸</span><input inputmode="numeric" name="price_kzt" placeholder="15 000 000"></label>
+        <label><span data-i18n="f_area">Площадь, м²</span><input inputmode="decimal" name="area_m2" placeholder="50"></label>
+        <label><span data-i18n="f_district">Район (district_id)</span><input name="district_id"></label>
+      </div>
+    </details>
+    <div class="actions">
+      <button type="submit" class="btn primary" id="submitBtn" data-i18n="check">Проверить</button>
+      <span id="status" class="status" role="status"></span>
+    </div>
+  </form>
+</section>
+
+<section id="case" class="case" hidden aria-live="polite">
+  <div class="case-head sheet">
+    <div class="case-meta mono"><span data-i18n="case_no">ДЕЛО №</span> <span id="caseNo"></span> · <span id="caseDate"></span></div>
+    <h2 id="verdict"></h2>
+    <p id="head" class="head"></p>
+    <div id="stamp" class="stamp" aria-hidden="true"><b class="s1"></b><b class="s2"></b><small class="s3 mono"></small></div>
+  </div>
+  <div class="case-grid">
+    <div class="sheet original">
+      <h3 data-i18n="original">Оригинал</h3>
+      <div id="origText" class="orig-text"></div>
+      <div id="origImg" class="orig-img" hidden><img id="origImgEl" alt=""><div class="marks"></div></div>
+      <p class="hint" data-i18n="hint_marks">Жёлтым выделены точные цитаты, на которых основан вывод.</p>
+    </div>
+    <aside class="sheet details">
+      <h3 data-i18n="requisites">Реквизиты</h3>
+      <dl id="req" class="req"></dl>
+      <h3 data-i18n="flags">Признаки</h3>
+      <ul id="flags" class="chips"></ul>
+      <h3 data-i18n="evidence">Доказательства</h3>
+      <ol id="evidence" class="evidence mono"></ol>
+    </aside>
+  </div>
+  <div class="sheet questions">
+    <h3 data-i18n="questions">Вопросы продавцу и застройщику</h3>
+    <ol id="questions"></ol>
+    <div class="actions">
+      <button id="copyQ" type="button" class="btn" data-i18n="copy_q">Скопировать вопросы</button>
+      <a id="download" class="btn ghost" download="rentgen-sdelki.png" data-i18n="download">Скачать карточку</a>
+    </div>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/buyer.js"></script>{% endblock %}
