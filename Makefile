@@ -1,0 +1,18 @@
+PYTHON   ?= python
+LISTINGS ?= data/listings_val.jsonl
+REGISTRY ?= data/registry.csv
+PRICES   ?= data/market_prices.csv
+OUT      ?= predictions_val.jsonl
+LABELS   ?= data/labels_val.jsonl
+BASELINE_OUT ?= baseline_val.jsonl
+
+.PHONY: predict test metrics baseline metrics-baseline schemas bot web
+
+predict:   ; "$(PYTHON)" -m adal.cli check --listings "$(LISTINGS)" --registry "$(REGISTRY)" --prices "$(PRICES)" --out "$(OUT)" && "$(PYTHON)" -m adal.cli validate --listings "$(LISTINGS)" --predictions "$(OUT)"
+test:      ; "$(PYTHON)" -m pytest -q
+metrics:   ; "$(PYTHON)" -m adal.cli metrics --predictions "$(OUT)" --labels "$(LABELS)"
+baseline:  ; "$(PYTHON)" -m adal.cli baseline --listings "$(LISTINGS)" --registry "$(REGISTRY)" --prices "$(PRICES)" --out "$(BASELINE_OUT)"
+metrics-baseline: ; "$(PYTHON)" -m adal.cli metrics --predictions "$(BASELINE_OUT)" --labels "$(LABELS)"
+schemas:   ; "$(PYTHON)" -m adal.cli schemas
+bot:       ; "$(PYTHON)" -m bot.main
+web:       ; uvicorn web.app:app --host 0.0.0.0 --port 8000

@@ -1,0 +1,164 @@
+"""CLI (CLAUDE.md §3): check, validate, metrics, baseline."""
+from __future__ import annotations
+
+import json
+import sys
+import time
+from typing import Optional
+
+import typer
+from pydantic import ValidationError
+
+from . import baseline as baseline_mod
+from . import flags_llm, flags_rules, metrics as metrics_mod
+from .evidence import check_prediction
+from .io import read_jsonl, warn, write_jsonl
+from .models import Label, Listing
+from .pipeline import Context, safe_predict
+from .price import load_prices
+from .registry import load_registry
+
+app = typer.Typer(add_completion=False, help="Adal Baspana — «Рентген сделки»")
+
+
+def _load_listings(path: str) -> list[Listing]:
+    out = []
+    for i, raw in enumerate(read_jsonl(path), 1):
+        try:
+            out.append(Listing.model_validate(raw))
+        except ValidationError as e:
+            warn(f"{path}: record {i} skipped (invalid: {e.errors()[0].get('msg')})")
+    return out
+
+
+def _context(registry: Optional[str], prices: Optional[str]) -> Context:
+    return Context(registry=load_registry(registry), prices=load_prices(prices))
+
+
+@app.command()
+def check(
+    listings: str = typer.Option(..., help="listings jsonl"),
+    registry: str = typer.Option("data/registry.csv"),
+    prices: str = typer.Option("data/market_prices.csv"),
+    out: str = typer.Option("predictions.jsonl"),
+    no_llm: bool = typer.Option(False, "--no-llm", help="rules only"),
+):
+    """Run the pipeline. Never fails because of the LLM."""
+    t0 = time.monotonic()
+    try:
+        items = _load_listings(listings)
+    except OSError as e:
+        warn(f"cannot read listings: {e}")
+        raise typer.Exit(2)
+    ctx = _context(registry, prices)
+
+    # LLM pre-pass only for ambiguous texts
+    need = {}
+    for it in items:
+        if flags_rules.needs_llm(it.text, flags_rules.detect(it.text, keep_rejected=True)):
+            need[it.listing_id] = it.text
+    cfg = flags_llm.LLMConfig.from_env()
+    if no_llm:
+        cfg.api_key = ""
+    llm_hits, st = flags_llm.classify(need, cfg)
+    ctx.llm_hits = llm_hits
+
+    preds = [safe_predict(it, ctx).to_json_dict() for it in items]
+    write_jsonl(out, preds)
+    secs = time.monotonic() - t0
+    used = sum(1 for v in llm_hits.values() if v is not None)
+    stats = {
+        "n_listings": len(items), "seconds": round(secs, 3),
+        "seconds_per_listing": round(secs / max(1, len(items)), 4),
+        "llm_candidates": len(need), "llm_answered": used, "llm_calls": st.calls,
+        "llm_cache_hits": st.cache_hits, "llm_failures": st.failures,
+        "llm_input_tokens": st.input_tokens, "llm_output_tokens": st.output_tokens,
+        "llm_model": cfg.model if cfg.enabled else None,
+        "mode": "rules+llm" if cfg.enabled or st.cache_hits else "rules_only",
+    }
+    with open(out + ".stats.json", "w", encoding="utf-8") as f:
+        json.dump(stats, f, ensure_ascii=False, indent=2)
+    counts: dict[str, int] = {}
+    for p in preds:
+        counts[p["risk"]] = counts.get(p["risk"], 0) + 1
+    print(f"[adal] {len(preds)} predictions → {out} in {secs:.1f}s; mode={stats['mode']}; "
+          f"llm candidates={len(need)} answered={used}; risks={counts}", file=sys.stderr)
+
+
+@app.command()
+def validate(listings: str = typer.Option(...), predictions: str = typer.Option(...)):
+    """Exit 1 if any quote is not a substring, a code is unknown or a listing_id is missing."""
+    src = {}
+    order = []
+    for raw in read_jsonl(listings):
+        lid = raw.get("listing_id")
+        if lid is None:
+            continue
+        lid = str(lid)
+        order.append(lid)
+        src[lid] = "" if raw.get("text") is None else str(raw.get("text"))
+    preds = read_jsonl(predictions)
+    errs: list[str] = []
+    seen = set()
+    for p in preds:
+        lid = str(p.get("listing_id"))
+        if lid in seen:
+            errs.append(f"{lid}: duplicate prediction")
+        seen.add(lid)
+        if lid not in src:
+            errs.append(f"{lid}: prediction for an unknown listing_id")
+            continue
+        errs.extend(check_prediction(p, src[lid]))
+    for lid in order:
+        if lid not in seen:
+            errs.append(f"{lid}: missing prediction")
+    if [str(p.get("listing_id")) for p in preds] != [l for l in order if l in seen]:
+        errs.append("predictions are not in input order")
+    if errs:
+        for e in errs[:50]:
+            print("INVALID:", e, file=sys.stderr)
+        print(f"[adal] validate: {len(errs)} error(s)", file=sys.stderr)
+        raise typer.Exit(1)
+    print(f"[adal] validate: OK ({len(preds)} predictions)", file=sys.stderr)
+
+
+@app.command()
+def metrics(predictions: str = typer.Option(...), labels: str = typer.Option(...),
+            out: Optional[str] = typer.Option(None, help="json path (default metrics_<name>.json)")):
+    preds = {str(p.get("listing_id")): p for p in read_jsonl(predictions)}
+    lbs = [Label.model_validate(r) for r in read_jsonl(labels)]
+    m = metrics_mod.run(predictions, preds, lbs)
+    print(metrics_mod.table(m))
+    if out is None:
+        stem = predictions.rsplit("/", 1)[-1].replace("predictions_", "").replace(".jsonl", "")
+        out = f"metrics_{stem}.json"
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(m, f, ensure_ascii=False, indent=2)
+    print(f"[adal] metrics → {out}", file=sys.stderr)
+
+
+@app.command()
+def baseline(listings: str = typer.Option(...), registry: str = typer.Option("data/registry.csv"),
+             prices: str = typer.Option("data/market_prices.csv"), out: str = typer.Option("baseline.jsonl")):
+    t0 = time.monotonic()
+    items = _load_listings(listings)
+    ctx = _context(registry, prices)
+    preds = [baseline_mod.predict(it, ctx).to_json_dict() for it in items]
+    write_jsonl(out, preds)
+    secs = time.monotonic() - t0
+    with open(out + ".stats.json", "w", encoding="utf-8") as f:
+        json.dump({"n_listings": len(items), "seconds": round(secs, 3),
+                   "seconds_per_listing": round(secs / max(1, len(items)), 4),
+                   "llm_calls": 0, "llm_cache_hits": 0, "mode": "baseline"}, f)
+    print(f"[adal] baseline: {len(preds)} predictions → {out}", file=sys.stderr)
+
+
+@app.command()
+def schemas(out_dir: str = "schemas"):
+    """Regenerate JSON Schemas from the pydantic models."""
+    from .models import write_schemas
+    write_schemas(out_dir)
+
+
+if __name__ == "__main__":
+    app()

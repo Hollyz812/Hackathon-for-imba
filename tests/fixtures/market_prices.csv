@@ -1,0 +1,2 @@
+district_id,month,median_kzt_m2,period,n_obs,method
+D1,2026-11,400000,2025-11..2026-10,120,median of krisha.kz listings (fixture)
