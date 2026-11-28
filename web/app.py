@@ -17,6 +17,7 @@ import re
 
 from adal.db import Store, utcnow
 from adal.io import warn
+from adal.law import law_for
 from adal.models import parse_date
 from xray import render as render_mod
 from xray.ocr import OCRUnavailable
@@ -78,6 +79,7 @@ def payload(res: CheckResult) -> dict:
         "advice": adv, "note": res.note, "complex_label": res.complex_label,
         "date": res.date.isoformat() if res.date else None, "ocr_quality": res.ocr_quality,
         "card": _png_data_url(res), "trace": res.trace,
+        "law": law_for(pred.get("flags") or []),     # §17.3: only fields the team has filled
     }
 
 

@@ -202,3 +202,9 @@ section.sheet + section, section + section.sheet { margin-top: 16px; }
 .mini-counts li { color: var(--c); font-size: .88rem; }
 .mini-counts b { font: 700 1.3rem var(--narrow); margin-right: 2px; }
 @media (max-width: 900px) { .windows { grid-template-columns: 1fr; } }
+
+/* §17.3 law under flags */
+.law { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 10px; }
+.law li { border-left: 3px solid var(--line); padding-left: 10px; font-size: .9rem; }
+.law p { margin: 2px 0 0; }
+.law .why { font-weight: 600; }

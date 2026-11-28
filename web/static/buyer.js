@@ -144,6 +144,8 @@
       text: lbl("flag", f), title: f,
     })) : [el("li", { class: "none", text: t("no_flags") })]));
 
+    renderLaw(data, p);
+
     const ev = document.getElementById("evidence");
     ev.replaceChildren(...(p.evidence.length ? p.evidence.map((e, i) => { const li = evidenceItem(e); li.id = "ev-" + i; return li; })
       : [el("li", { text: t("no_evidence") })]));
@@ -152,6 +154,27 @@
     const dl = document.getElementById("download");
     if (data.card) { dl.hidden = false; dl.href = data.card; } else dl.hidden = true;
     if (replay) caseEl.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // §17.3: «Почему это важно» + article link, only for what the team has filled in adal/law.py
+  function renderLaw(data, p) {
+    const L = LANG === "kk" ? "kk" : "ru";
+    const ul = document.getElementById("law");
+    const items = p.flags.filter((f) => data.law && data.law[f]).map((f) => {
+      const e = data.law[f];
+      const li = el("li", {}, el("b", { text: lbl("flag", f) }));
+      const expl = e["explanation_" + L] || e.explanation_ru;
+      if (expl) li.append(el("p", {}, el("span", { class: "why", text: t("why") + " " }), expl));
+      if (e.articles || e.source_url) {
+        const law = e["law_" + L] || e.law_ru || "";
+        const label = [(e.articles || []).join(", "), law].filter(Boolean).join(" — ") || t("law_link");
+        li.append(el("p", { class: "mono small" }, e.source_url
+          ? el("a", { href: e.source_url, target: "_blank", rel: "noopener", text: label }) : label));
+      }
+      return li;
+    });
+    ul.replaceChildren(...items);
+    ul.hidden = items.length === 0;
   }
 
   // §17.1: one line per check step; quotes inside titles are marked
