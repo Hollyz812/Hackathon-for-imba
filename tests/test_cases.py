@@ -163,3 +163,54 @@ def test_12_predict_without_llm_key(tmp_path):
     assert rows[0]["risk"] == "red"
     assert rows[2]["risk"] == "red" and {"early_booking", "preliminary_contract"} <= set(rows[2]["flags"])
     assert rows[3]["risk"] == "insufficient_data"
+
+
+# LLM layer (no network): quote verification, cache, fallback ------------------------------
+def test_llm_quotes_verified_and_cached(tmp_path, monkeypatch):
+    from adal import flags_llm
+
+    text = "Закрепим   квартиру по договору о намерениях,\nвнесите 300 тыс."
+    items = [{"flag": "preliminary_contract", "quote": "Закрепим квартиру по договору о намерениях,"},
+             {"flag": "early_booking", "quote": "этой фразы нет в тексте"},
+             {"flag": "not_a_flag", "quote": "внесите"}]
+    hits = flags_llm.to_hits(text, items)
+    assert [(h.flag, h.quote) for h in hits] == [
+        ("preliminary_contract", "Закрепим   квартиру по договору о намерениях,")]
+    assert hits[0].quote in text
+
+    cfg = flags_llm.LLMConfig(provider="anthropic", model="m", api_key="k", base_url="http://x",
+                              cache_dir=str(tmp_path))
+    calls = []
+
+    async def fake(client, cfg_, t, stats):
+        calls.append(t)
+        return "```json\n" + json.dumps(items, ensure_ascii=False) + "\n```"
+
+    monkeypatch.setattr(flags_llm, "_call_anthropic", fake)
+    out, st = flags_llm.classify({"a": text}, cfg)
+    assert [h.flag for h in out["a"]] == ["preliminary_contract"] and st.calls == 1
+    out, st = flags_llm.classify({"a": text}, cfg)  # second run: from cache
+    assert st.cache_hits == 1 and st.calls == 0 and len(calls) == 1
+
+    async def broken(client, cfg_, t, stats):
+        raise RuntimeError("API down")
+
+    monkeypatch.setattr(flags_llm, "_call_anthropic", broken)
+    monkeypatch.setattr(flags_llm.asyncio, "sleep", lambda s: _noop())
+    out, st = flags_llm.classify({"b": "другой текст"}, cfg)
+    assert out["b"] is None and st.failures == 1  # → rules fallback
+
+
+async def _noop():
+    return None
+
+
+def test_llm_does_not_change_risk_logic(ctx):
+    from adal.flags_rules import Hit
+    text = "ЖК Каспий Нур, корпус 2. Есть рассрочка."
+    ctx.llm_hits = {"L": [Hit("direct_installment", "Есть рассрочка", 0.85)]}
+    try:
+        p = run(ctx, text, listing_id="L")
+    finally:
+        ctx.llm_hits = {}
+    assert "direct_installment" in p["flags"] and p["risk"] == "yellow"  # engine rule 3

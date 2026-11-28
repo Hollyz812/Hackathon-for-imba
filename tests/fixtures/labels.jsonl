@@ -1,0 +1,4 @@
+{"listing_id":"DEMO-01","match_status":"matched","complex_id":"DEMO-C1","flags":["no_permit","early_booking"],"risk":"red","lang":"ru","source":"synthetic"}
+{"listing_id":"FX-NEG","match_status":"matched","complex_id":"KN-2","flags":[],"risk":"green","lang":"ru","source":"synthetic"}
+{"listing_id":"FX-KK","match_status":"matched","complex_id":"TS-1","flags":["no_permit","early_booking","preliminary_contract"],"risk":"red","lang":"kk","source":"synthetic"}
+{"listing_id":"FX-EMPTY","match_status":"insufficient_data","complex_id":null,"flags":[],"risk":"insufficient_data","lang":"ru","source":"synthetic"}
