@@ -41,7 +41,35 @@ def scheme_hits(listing: Listing, ctx: Context) -> list[flags_rules.Hit]:
     return list(out.values())
 
 
+@dataclass
+class State:
+    """Everything `predict` computed for one listing; used to build the trace (§17.1), never written out."""
+    text: str
+    date: dt.date
+    match: object
+    row: object
+    construction_status: str
+    basis_status: str
+    scope: str
+    price_kind: str
+    anomaly: object
+    dev: object
+    missing: list
+    listing: object = None
+
+
 def predict(listing: Listing, ctx: Context, hits: Optional[list] = None, match=None) -> Prediction:
+    return _run(listing, ctx, hits, match)[0]
+
+
+def check(listing: Listing, ctx: Context, hits: Optional[list] = None, match=None):
+    """(Prediction, Trace). The prediction is identical to `predict`; the trace is built only from it."""
+    from .trace import build_trace
+    pred, st = _run(listing, ctx, hits, match)
+    return pred, build_trace(pred, st, ctx)
+
+
+def _run(listing: Listing, ctx: Context, hits: Optional[list] = None, match=None) -> tuple[Prediction, State]:
     text = listing.text or ""
     date = listing.date or ctx.today
     search_text = text + ("\n" + listing.address_raw if listing.address_raw else "")
@@ -109,6 +137,7 @@ def predict(listing: Listing, ctx: Context, hits: Optional[list] = None, match=N
         building_missing=m.building_missing and m.status == "matched",
     )
     ru, kk = advice.build(actx)
+    st = State(text, date, m, row, cstatus, basis, scope, pk, anomaly, dev, missing, listing)
     return Prediction(
         listing_id=listing.listing_id,
         complex_id=m.complex_id if m.status == "matched" else None,
@@ -121,7 +150,7 @@ def predict(listing: Listing, ctx: Context, hits: Optional[list] = None, match=N
         evidence=evidence.order(evs),
         advice_ru=ru,
         advice_kk=kk,
-    )
+    ), st
 
 
 def safe_predict(listing: Listing, ctx: Context, **kw) -> Prediction:
@@ -135,3 +164,22 @@ def safe_predict(listing: Listing, ctx: Context, **kw) -> Prediction:
             advice_ru="Не удалось обработать объявление автоматически. Уточните ЖК, корпус, адрес и цену.",
             advice_kk="Хабарландыруды автоматты түрде өңдеу мүмкін болмады. ТҮК, корпус, мекенжай мен бағаны нақтылаңыз.",
         )
+
+
+def _fallback(listing: Listing) -> Prediction:
+    return Prediction(
+        listing_id=listing.listing_id, match_status="insufficient_data", risk="insufficient_data",
+        advice_ru="Не удалось обработать объявление автоматически. Уточните ЖК, корпус, адрес и цену.",
+        advice_kk="Хабарландыруды автоматты түрде өңдеу мүмкін болмады. ТҮК, корпус, мекенжай мен бағаны нақтылаңыз.",
+    )
+
+
+def safe_check(listing: Listing, ctx: Context, **kw):
+    """Never raises: on an internal error → the safe_predict fallback and a one-step trace."""
+    try:
+        return check(listing, ctx, **kw)
+    except Exception as e:  # noqa: BLE001
+        warn(f"{listing.listing_id}: internal error in check {e!r}\n{traceback.format_exc()}")
+        from .trace import fallback_trace
+        pred = _fallback(listing)
+        return pred, fallback_trace(pred)

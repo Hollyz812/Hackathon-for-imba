@@ -93,6 +93,25 @@ def price_kind(text: str, price_kzt: Optional[float], area_m2: Optional[float]) 
     return "unknown"
 
 
+def price_quote(text: str, price_kzt: Optional[float], kind: str) -> Optional[str]:
+    """Exact substring of `text` that supports `kind` (for the trace, §17.1): the clause with the card amount,
+    else – for deposit/monthly – the clause with the deposit/monthly words. None if nothing to cite."""
+    from .normalize import clause_span
+    if not text:
+        return None
+    if price_kzt and price_kzt > 0:
+        for v, s, _ in amounts(text):
+            if abs(v - price_kzt) <= AMOUNT_TOLERANCE * price_kzt:
+                a, b = clause_span(text, s)
+                return text[a:b].strip() or None
+    rx = {"deposit": _DEPOSIT, "monthly": _MONTHLY}.get(kind)
+    m = rx.search(fold(text)) if rx else None
+    if m:
+        a, b = clause_span(text, m.start())
+        return text[a:b].strip() or None
+    return None
+
+
 # ------------------------------------------------------------------ market medians
 @dataclass
 class MedianRow:

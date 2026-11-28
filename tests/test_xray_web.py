@@ -157,3 +157,33 @@ def test_bot_helpers(checker):
     h = bot.advice_html({"risk": "red", "advice_ru": "a <b> & c"}, "ru")
     assert "&lt;b&gt; &amp; c" in h and h.startswith("<b>🔴 Высокий риск</b>")
     assert len(bot.photo_caption(res)) <= 1024
+
+
+# -- §17.1 trace in web and bot -----------------------------------------------------------------
+def test_web_payload_has_trace(client):
+    d = client.post("/api/check", data={"text": DEMO, "date": "2026-11-27"}).json()
+    kinds = [s["kind"] for s in d["trace"]]
+    assert kinds == ["match", "registry", "registry", "text_flag", "verdict"]
+    assert d["trace"][3]["evidence_ref"] == 0 and d["trace"][3]["detail"]["quote"] in d["text"]
+
+
+def test_bot_edits_one_message_per_step(checker, monkeypatch):
+    pytest.importorskip("aiogram")
+    import asyncio
+    from bot import main as bot
+    monkeypatch.setattr(bot, "TRACE_STEP_S", 0)
+
+    class FakeMsg:
+        def __init__(self):
+            self.edits = []
+
+        async def edit_text(self, text):
+            self.edits.append(text)
+
+    res = checker.check_text(DEMO, DAY)
+    msg = FakeMsg()
+    asyncio.run(bot.play_trace(msg, res.trace))
+    assert len(msg.edits) == len(res.trace) == 5
+    assert msg.edits[0].count("•") == 1 and msg.edits[-1].count("•") == 5
+    assert "<b>Итог: высокий риск</b>" in msg.edits[-1]
+    assert "«бронь за 500 000 тенге»" in msg.edits[-1]

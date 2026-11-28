@@ -18,6 +18,7 @@ from typing import Optional
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
@@ -91,7 +92,43 @@ def check_date(chat_id: int) -> dt.date:
     return DATES.get(chat_id) or dt.date.today()
 
 
-async def send_result(message: Message, res: CheckResult) -> None:
+TRACE_STEP_S = 0.8   # pause between edits of the trace message (Telegram edit rate limits)
+KIND = {"match": "Объект", "registry": "Реестр", "text_flag": "Текст", "price": "Цена", "verdict": "Итог"}
+
+
+def trace_html(trace: list[dict], upto: int) -> str:
+    """§17.1: the first `upto` check steps as one message."""
+    lines = ["<b>Ход проверки</b>"]
+    for s in trace[:upto]:
+        title = html.escape(s.get("title_ru") or "")
+        if s.get("kind") == "verdict":
+            title = f"<b>{title}</b>"
+        lines.append(f"• <i>{KIND.get(s.get('kind'), '')}</i> — {title}")
+    return "\n".join(lines)
+
+
+async def _edit(msg: Message, text: str) -> None:
+    for _ in range(3):
+        try:
+            await msg.edit_text(text)
+            return
+        except TelegramRetryAfter as e:
+            await asyncio.sleep(e.retry_after)
+        except TelegramBadRequest:  # "message is not modified" etc.
+            return
+
+
+async def play_trace(status: Message, trace: list[dict]) -> None:
+    """One message, edited step by step (edit_message_text), then the x-ray picture is sent."""
+    for i in range(1, len(trace) + 1):
+        await _edit(status, trace_html(trace, i))
+        if i < len(trace):
+            await asyncio.sleep(TRACE_STEP_S)
+
+
+async def send_result(message: Message, res: CheckResult, status: Optional[Message] = None) -> None:
+    if status is not None and res.trace:
+        await play_trace(status, res.trace)
     rid = remember(res)
     await message.answer_photo(BufferedInputFile(res.png(), "xray.png"), caption=photo_caption(res))
     await message.answer(advice_html(res.prediction, "ru"), reply_markup=keyboard(rid, "ru"))
@@ -122,23 +159,25 @@ async def cmd_date(message: Message, command: CommandObject) -> None:
 # -- inputs -------------------------------------------------------------------------------------
 @router.message(F.text & ~F.text.startswith("/"))
 async def on_text(message: Message) -> None:
+    status = await message.answer("🔎 Проверяю…")
     res = await asyncio.to_thread(checker.check_text, message.text, check_date(message.chat.id))
-    await send_result(message, res)
+    await send_result(message, res, status)
 
 
 async def _image(message: Message, file) -> None:
+    status = await message.answer("🔎 Распознаю текст на картинке…")
     buf = await message.bot.download(file)
     try:
         res = await asyncio.to_thread(checker.check_image, buf.getvalue(), check_date(message.chat.id))
     except OCRUnavailable:
-        await message.answer("Распознавание текста сейчас недоступно. Пришлите текст объявления сообщением.")
+        await _edit(status, "Распознавание текста сейчас недоступно. Пришлите текст объявления сообщением.")
         return
     if res.garbage:
         shown = html.escape(res.text.strip()[:3000]) or "—"
-        await message.answer("Не удалось уверенно распознать текст. Вот что получилось:\n"
-                             f"<pre>{shown}</pre>\nПришлите, пожалуйста, исправленный текст сообщением.")
+        await _edit(status, "Не удалось уверенно распознать текст. Вот что получилось:\n"
+                            f"<pre>{shown}</pre>\nПришлите, пожалуйста, исправленный текст сообщением.")
         return
-    await send_result(message, res)
+    await send_result(message, res, status)
 
 
 @router.message(F.photo)
@@ -157,17 +196,18 @@ async def on_document(message: Message) -> None:
 @router.message(F.voice | F.audio)
 async def on_voice(message: Message) -> None:
     media = message.voice or message.audio
+    status = await message.answer("🔎 Расшифровываю голосовое…")
     fd, path = tempfile.mkstemp(suffix=".ogg")
     os.close(fd)
     try:
         await message.bot.download(media, destination=path)
         res = await asyncio.to_thread(checker.check_voice, path, check_date(message.chat.id))
     except STTUnavailable:
-        await message.answer("Голосовые сообщения пока не настроены. Пришлите текст объявления.")
+        await _edit(status, "Голосовые сообщения пока не настроены. Пришлите текст объявления.")
         return
     finally:
         os.unlink(path)
-    await send_result(message, res)
+    await send_result(message, res, status)
 
 
 # -- buttons ------------------------------------------------------------------------------------

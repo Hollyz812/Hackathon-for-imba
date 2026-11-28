@@ -54,7 +54,7 @@ def payload(res: CheckResult) -> dict:
         "prediction": pred, "verdict": {"ru": verdict(pred["risk"], "ru"), "kk": verdict(pred["risk"], "kk")},
         "advice": adv, "note": res.note, "complex_label": res.complex_label,
         "date": res.date.isoformat() if res.date else None, "ocr_quality": res.ocr_quality,
-        "card": _png_data_url(res),
+        "card": _png_data_url(res), "trace": res.trace,
     }
 
 

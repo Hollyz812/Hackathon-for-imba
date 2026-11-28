@@ -19,7 +19,7 @@ from PIL import Image
 from adal import flags_llm, flags_rules
 from adal.config import env
 from adal.models import Listing
-from adal.pipeline import Context, safe_predict
+from adal.pipeline import Context, safe_check
 from adal.price import load_prices
 from adal.registry import load_registry
 
@@ -58,6 +58,7 @@ class CheckResult:
     complex_label: Optional[str] = None
     date: Optional[dt.date] = None
     image_size: Optional[tuple[int, int]] = None     # source image (after EXIF transpose), for web overlays
+    trace: list[dict] = field(default_factory=list)  # §17.1 check steps
 
     def png(self) -> bytes:
         buf = io.BytesIO()
@@ -98,13 +99,19 @@ class Checker:
 
     # -- core ---------------------------------------------------------------------------------
     def predict(self, text: str, date: Optional[dt.date] = None, listing_id: str = "check", **fields) -> dict:
+        return self.check(text, date, listing_id, **fields)[0]
+
+    def check(self, text: str, date: Optional[dt.date] = None, listing_id: str = "check",
+              **fields) -> tuple[dict, list[dict]]:
+        """(prediction dict, trace as list of dicts)."""
         ctx = self.ctx
         lst = Listing.model_validate({"listing_id": listing_id, "text": text,
                                       "date": (date or dt.date.today()).isoformat(), **fields})
         if self.use_llm and flags_rules.needs_llm(lst.text, flags_rules.detect(lst.text, keep_rejected=True)):
             hits, _ = flags_llm.classify({lst.listing_id: lst.text})
             ctx = dataclasses.replace(ctx, llm_hits=hits)
-        return safe_predict(lst, ctx).to_json_dict()
+        pred, trace = safe_check(lst, ctx)
+        return pred.to_json_dict(), [s.model_dump() for s in trace]
 
     def _meta(self, pred: dict, date: dt.date) -> tuple[Optional[str], Optional[str], str]:
         """(complex label, stamp note "source_ref · record date", band caption)."""
@@ -124,13 +131,14 @@ class Checker:
 
     def check_text(self, text: str, date: Optional[dt.date] = None, source: str = "text", **fields) -> CheckResult:
         date = date or dt.date.today()
-        pred = self.predict(text, date, **fields)
+        pred, trace = self.check(text, date, **fields)
         label, note, caption = self._meta(pred, date)
         title = ("РАСШИФРОВКА ГОЛОСОВОГО" if source == "voice" else "ТЕКСТ ОБЪЯВЛЕНИЯ") + \
             f" · {date.strftime('%d.%m.%Y')}"
         card, words = render_mod.text_card(text, title=title)
         img = render_mod.render(card, pred, words, text=text, note=note, caption=caption)
-        return CheckResult(source, text, pred, words, img, caption=caption, note=note, complex_label=label, date=date)
+        return CheckResult(source, text, pred, words, img, caption=caption, note=note, complex_label=label, date=date,
+                           trace=trace)
 
     def check_image(self, data: bytes, date: Optional[dt.date] = None, **fields) -> CheckResult:
         date = date or dt.date.today()
@@ -140,11 +148,11 @@ class Checker:
         if ocr_mod.is_garbage(text, words):
             return CheckResult("image", text, {}, words, None, ocr_quality=q, garbage=True, date=date,
                                image_size=image.size)
-        pred = self.predict(text, date, **fields)
+        pred, trace = self.check(text, date, **fields)
         label, note, caption = self._meta(pred, date)
         img = render_mod.render(image, pred, words, text=text, note=note, caption=caption)
         return CheckResult("image", text, pred, words, img, ocr_quality=q, caption=caption, note=note,
-                           complex_label=label, date=date, image_size=image.size)
+                           complex_label=label, date=date, image_size=image.size, trace=trace)
 
     def check_voice(self, path: str, date: Optional[dt.date] = None) -> CheckResult:
         from .stt import transcribe

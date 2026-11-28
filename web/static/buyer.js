@@ -7,7 +7,8 @@
   const clearBtn = document.getElementById("clearFile");
   const status = document.getElementById("status");
   const submitBtn = document.getElementById("submitBtn");
-  let file = null, fileUrl = null, last = null;
+  let file = null, fileUrl = null, last = null, timers = [];
+  const STEP_MS = 350;
 
   function setStatus(msg, err) { status.textContent = msg || ""; status.classList.toggle("err", !!err); }
 
@@ -93,7 +94,22 @@
     stamp.querySelector(".s1").textContent = L === "kk" ? s2 : s1;
     stamp.querySelector(".s2").textContent = L === "kk" ? s1 : s2;
     stamp.querySelector(".s3").textContent = data.note || "";
-    if (replay) { void stamp.offsetWidth; stamp.classList.add("go"); } else stamp.style.opacity = ".92";
+    timers.forEach(clearTimeout); timers = [];
+    const vbox = document.getElementById("verdictBox");
+    const steps = renderTrace(data, p);
+    const finish = () => {
+      vbox.classList.remove("wait");
+      stamp.classList.remove("wait"); void stamp.offsetWidth; stamp.classList.add("go");
+      animateMarks(document.querySelector(".original"));
+    };
+    if (replay) {
+      vbox.classList.add("wait"); stamp.classList.add("wait");
+      steps.forEach((li, i) => timers.push(setTimeout(() => li.classList.add("on"), i * STEP_MS)));
+      timers.push(setTimeout(finish, steps.length * STEP_MS + 100));
+    } else {
+      steps.forEach((li) => li.classList.add("on"));
+      vbox.classList.remove("wait"); stamp.classList.remove("wait");
+    }
 
     const ot = document.getElementById("origText"), oi = document.getElementById("origImg");
     if (data.source === "image" && imgUrl) {
@@ -103,12 +119,10 @@
       marks.replaceChildren(...data.boxes.map(([x, y, w, h]) =>
         el("i", { style: `left:${x}%;top:${y}%;width:${w}%;height:${h}%` })));
       if (!replay) marks.querySelectorAll("i").forEach((m) => m.classList.add("on"));
-      else animateMarks(oi);
     } else {
       oi.hidden = true; ot.hidden = false;
       ot.replaceChildren(markedText(data.text, data.spans));
       if (!replay) ot.querySelectorAll("mark").forEach((m) => m.classList.add("on"));
-      else animateMarks(ot);
     }
 
     const req = document.getElementById("req");
@@ -128,12 +142,30 @@
     })) : [el("li", { class: "none", text: t("no_flags") })]));
 
     const ev = document.getElementById("evidence");
-    ev.replaceChildren(...(p.evidence.length ? p.evidence.map(evidenceItem) : [el("li", { text: t("no_evidence") })]));
+    ev.replaceChildren(...(p.evidence.length ? p.evidence.map((e, i) => { const li = evidenceItem(e); li.id = "ev-" + i; return li; })
+      : [el("li", { text: t("no_evidence") })]));
 
     document.getElementById("questions").replaceChildren(...data.advice[L].questions.map((q) => el("li", { text: q })));
     const dl = document.getElementById("download");
     if (data.card) { dl.hidden = false; dl.href = data.card; } else dl.hidden = true;
     if (replay) caseEl.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // §17.1: one line per check step; quotes inside titles are marked
+  function renderTrace(data, p) {
+    const L = LANG === "kk" ? "kk" : "ru";
+    const ol = document.getElementById("trace");
+    const items = (data.trace || []).map((s) => {
+      const title = s["title_" + L] || s.title_ru;
+      const q = s.detail && s.detail.quote;
+      const i = q ? title.indexOf(q) : -1;
+      const tt = el("span", { class: "tt" }, i >= 0 ? markedText(title, [[i, i + q.length]]) : title);
+      if (s.evidence_ref != null) tt.append(el("a", { class: "evref", href: "#ev-" + s.evidence_ref, text: `${t("ev_short")} ${s.evidence_ref + 1}` }));
+      return el("li", { class: "k-" + s.kind + (s.kind === "verdict" ? " r-" + p.risk : "") },
+        el("span", { class: "tk", text: lbl("kind", s.kind) }), tt);
+    });
+    ol.replaceChildren(...items);
+    return items;
   }
 
   document.getElementById("copyQ").addEventListener("click", async (e) => {
