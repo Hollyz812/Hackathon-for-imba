@@ -20,6 +20,10 @@ _URL = re.compile(
     r"(?:https?://|www\.)[^\s,;)»\"']*[^\s,;)»\"'.]"
     r"|\b(?:t\.me|wa\.me|instagram\.com|krisha\.kz|olx\.kz)/[^\s,;)»\"']*[^\s,;)»\"'.]"
     r"|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<![\w@])@[A-Za-z][\w]{3,}")
+# a profile name after a network word without «@»: «insta: aktau_flats», «инстаграм aktau.flats», «telegram — kv_aktau»
+# («тг/tg» is left alone: it is also «тенге»)
+_PROFILE = re.compile(r"(?i:\b(?:insta(?:gram)?|инста(?:грам)?|инсте|telegram|телеграм(?:м)?|tiktok|тикток)\b)"
+                      r"\s*(?:[:\-—–]\s*|в\s+|\s)@?([A-Za-z][A-Za-z0-9_.]{2,}[A-Za-z0-9_])")
 # a number after «тел/телефон/т.» is a phone even when short (local 6-digit numbers)
 _PHONE_MARKED = re.compile(r"(?i:\bтел(?:ефон)?\.?|\bт\.|\bwhatsapp|\bватсап)\s*[:\-]?\s*(\+?[\d][\d\s\-()]{4,}\d)")
 _LEGAL = r"(?:ТОО|ТОВ|АО|ИП|ЖШС|АҚ|ЖК|LLP|LLC|TOO|ООО)"
@@ -69,6 +73,8 @@ def anonymize(text: str) -> tuple[str, Anon]:
     for rx, tok in ((_URL, "<url>"), (_PHONE, "<phone>")):
         for m in rx.finditer(text):
             found.append((m.start(), m.end(), tok))
+    for m in _PROFILE.finditer(text):
+        found.append((m.start(1), m.end(1), "<url>"))
     for m in _PHONE_MARKED.finditer(text):
         found.append((m.start(1), m.end(1), "<phone>"))
     for m in _NAME.finditer(text):

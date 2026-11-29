@@ -224,6 +224,85 @@ def schemas(out_dir: str = "schemas"):
     write_schemas(out_dir)
 
 
+# ---------------------------------------------------------------------------------------------- team data (§6)
+def _read_rows(path: str) -> list[dict]:
+    from .io import read_csv
+    return read_csv(path) if path.lower().endswith(".csv") else read_jsonl(path)
+
+
+@app.command()
+def anonymize(input_: str = typer.Option(..., "--in", help="collected listings: JSONL or CSV"),
+              out: Optional[str] = typer.Option(None, help="anonymized JSONL (omit with --check)"),
+              check_only: bool = typer.Option(False, "--check", help="only report what still looks like a contact")):
+    """Brief §6.2: phones / names / links → <phone> <name> <url>; only listing fields are kept.
+    Exit 1 if something still looks like a contact – check those lines by hand."""
+    import os
+    from .datatools import anonymize_listings, check_listings
+    if not os.path.exists(input_):
+        warn(f"anonymize: file not found: {input_}")
+        raise typer.Exit(2)
+    rows = _read_rows(input_)
+    if check_only:
+        left = check_listings(rows)
+    else:
+        if not out:
+            warn("anonymize: --out is required (or use --check)")
+            raise typer.Exit(2)
+        if os.path.abspath(out) == os.path.abspath(input_):
+            warn("anonymize: --out must differ from --in (keep the raw file outside the repository)")
+            raise typer.Exit(2)
+        anon, st = anonymize_listings(rows)
+        write_jsonl(out, anon)
+        left = st["leftovers"]
+        rep = ", ".join(f"{k} {v}" for k, v in st["replaced"].items())
+        print(f"[adal] anonymize: {st['rows']} listings → {out}; replaced: {rep}"
+              + (f"; dropped fields: {', '.join(st['dropped_fields'])}" if st["dropped_fields"] else ""),
+              file=sys.stderr)
+    for lid, field, frag in left:
+        print(f"{lid}\t{field}\t{frag}")
+    if left:
+        warn(f"anonymize: {len(left)} fragment(s) still look like contacts (listed on stdout) – fix them by hand")
+        raise typer.Exit(1)
+    if check_only:
+        print(f"[adal] anonymize --check: {len(rows)} listings, nothing that looks like a contact", file=sys.stderr)
+
+
+@app.command()
+def prices(listings: list[str] = typer.Option(..., help="team listings (JSONL/CSV); repeat for several files"),
+           out: str = typer.Option("data/market_prices.csv"),
+           month: Optional[list[str]] = typer.Option(None, help="YYYY-MM to compute (repeatable); default: every "
+                                                               "month a listing was published"),
+           min_obs: int = typer.Option(5, help="fewer observations in the 12-month window → no median"),
+           include_synthetic: bool = typer.Option(False, "--include-synthetic")):
+    """Brief §6.3: median ₸/m² by district_id and month from full-price listings of the 12 months before."""
+    import csv
+    import os
+    import re as _re
+    from .datatools import medians
+    rows: list[dict] = []
+    for p in listings:
+        if not os.path.exists(p):
+            warn(f"prices: file not found: {p}")
+            raise typer.Exit(2)
+        rows += _read_rows(p)
+    bad = [m for m in (month or []) if not _re.fullmatch(r"\d{4}-\d{2}", m)]
+    if bad:
+        warn(f"prices: --month must be YYYY-MM: {bad}")
+        raise typer.Exit(2)
+    out_rows, st = medians(rows, month or None, min_obs, include_synthetic)
+    d = os.path.dirname(os.path.abspath(out))
+    os.makedirs(d, exist_ok=True)
+    with open(out, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=["district_id", "month", "median_kzt_m2", "period", "n_obs", "method"])
+        w.writeheader()
+        w.writerows(out_rows)
+    for dist, m, n in st["skipped_months"]:
+        warn(f"prices: {dist} {m}: only {n} observation(s) < {min_obs} – no median")
+    print(f"[adal] prices: {st['listings']} listings, used {st['used']} full prices (not full {st['not_full']}, "
+          f"synthetic {st['synthetic']}, duplicates {st['duplicates']}, no price/area/district/date "
+          f"{st['no_area_or_district_or_date']}) → {len(out_rows)} median row(s) → {out}", file=sys.stderr)
+
+
 # ---------------------------------------------------------------------------------------------- §17.6 radar
 radar_app = typer.Typer(add_completion=False, help="§17.6 radar: open Telegram channels / file import → journal")
 app.add_typer(radar_app, name="radar")
