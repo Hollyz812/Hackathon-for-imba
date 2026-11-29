@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=PT+Mono&family=PT+Sans+Narrow:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="{{ asset('style.css') }}">
   {% block head %}{% endblock %}
 </head>
 <body class="page-{{ page }}">
@@ -30,7 +30,7 @@
   </div>
   <main class="wrap">{% block main %}{% endblock %}</main>
   <footer class="foot mono"><span data-i18n="foot">Предварительная проверка по открытым данным. Не является юридическим заключением.</span></footer>
-  <script src="/static/i18n.js"></script>
+  <script src="{{ asset('i18n.js') }}"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

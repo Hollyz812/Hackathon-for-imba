@@ -13,7 +13,7 @@
   <tbody>
   {% for r in rows %}
     <tr class="r-{{ r.risk }}">
-      <td class="mono">{{ r.received }}</td>
+      <td class="mono"><a href="/case/{{ r.id }}" title="№ {{ r.id }}">{{ r.received }}</a></td>
       <td><span class="badge">{{ tl(RISK.get(r.risk)) }}</span></td>
       {% if show_complex %}<td><a href="/complex/{{ r.complex_id }}">{{ r.complex_label }}</a></td>{% endif %}
       <td><ul class="chips">{% for f in r.flags %}<li class="chip" title="{{ f }}">{{ tl(FLAG.get(f)) }}</li>{% endfor %}</ul></td>

@@ -9,6 +9,7 @@
   const submitBtn = document.getElementById("submitBtn");
   let file = null, fileUrl = null, last = null, timers = [];
   const STEP_MS = 350;
+  const CASE_PAGE = !!document.getElementById("caseData");
 
   function setStatus(msg, err) { status.textContent = msg || ""; status.classList.toggle("err", !!err); }
 
@@ -21,47 +22,49 @@
     if (file) preview.src = fileUrl; else preview.removeAttribute("src");
   }
 
-  drop.addEventListener("click", (e) => { if (e.target !== clearBtn) fileEl.click(); });
-  drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileEl.click(); } });
-  fileEl.addEventListener("change", () => setFile(fileEl.files[0]));
-  clearBtn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); fileEl.value = ""; setFile(null); });
-  ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
-  ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
-  drop.addEventListener("drop", (e) => { const f = e.dataTransfer.files[0]; if (f) setFile(f); });
-  document.addEventListener("paste", (e) => {
-    const it = [...(e.clipboardData || {}).items || []].find((i) => i.type.startsWith("image/"));
-    if (it) { e.preventDefault(); setFile(it.getAsFile()); }
-  });
+  if (form) {
+    drop.addEventListener("click", (e) => { if (e.target !== clearBtn) fileEl.click(); });
+    drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileEl.click(); } });
+    fileEl.addEventListener("change", () => setFile(fileEl.files[0]));
+    clearBtn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); fileEl.value = ""; setFile(null); });
+    ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+    ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+    drop.addEventListener("drop", (e) => { const f = e.dataTransfer.files[0]; if (f) setFile(f); });
+    document.addEventListener("paste", (e) => {
+      const it = [...(e.clipboardData || {}).items || []].find((i) => i.type.startsWith("image/"));
+      if (it) { e.preventDefault(); setFile(it.getAsFile()); }
+    });
 
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!file && !textEl.value.trim()) { setStatus(t("st_need"), true); return; }
-    const fd = new FormData(form);
-    fd.delete("file");
-    if (file) fd.append("file", file, file.name || "screenshot.png");
-    submitBtn.disabled = true;
-    setStatus(file ? t("st_ocr") : t("st_checking"));
-    try {
-      const r = await fetch("/api/check", { method: "POST", body: fd });
-      const data = await r.json().catch(() => ({}));
-      if (r.status === 503) { setStatus(t("st_ocr_off"), true); return; }
-      if (!r.ok) { setStatus(t("st_err") + (data.detail || r.status), true); return; }
-      if (data.garbage) {
-        textEl.value = data.text || "";
-        fileEl.value = ""; setFile(null);
-        setStatus(t("st_garbage"), true);
-        textEl.focus();
-        return;
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!file && !textEl.value.trim()) { setStatus(t("st_need"), true); return; }
+      const fd = new FormData(form);
+      fd.delete("file");
+      if (file) fd.append("file", file, file.name || "screenshot.png");
+      submitBtn.disabled = true;
+      setStatus(file ? t("st_ocr") : t("st_checking"));
+      try {
+        const r = await fetch("/api/check", { method: "POST", body: fd });
+        const data = await r.json().catch(() => ({}));
+        if (r.status === 503) { setStatus(t("st_ocr_off"), true); return; }
+        if (!r.ok) { setStatus(t("st_err") + (data.detail || r.status), true); return; }
+        if (data.garbage) {
+          textEl.value = data.text || "";
+          fileEl.value = ""; setFile(null);
+          setStatus(t("st_garbage"), true);
+          textEl.focus();
+          return;
+        }
+        setStatus("");
+        last = { data, imgUrl: file ? fileUrl : null };
+        show(last);
+      } catch (err) {
+        setStatus(t("st_err") + err, true);
+      } finally {
+        submitBtn.disabled = false;
       }
-      setStatus("");
-      last = { data, imgUrl: file ? fileUrl : null };
-      show(last);
-    } catch (err) {
-      setStatus(t("st_err") + err, true);
-    } finally {
-      submitBtn.disabled = false;
-    }
-  });
+    });
+  }
 
   function evidenceItem(e) {
     const flag = lbl("flag", e.flag);
@@ -82,7 +85,7 @@
     const p = data.prediction, L = LANG === "kk" ? "kk" : "ru";
     const caseEl = document.getElementById("case");
     caseEl.hidden = false;
-    document.getElementById("caseNo").textContent = (p.listing_id === "check" ? "" : p.listing_id) ||
+    document.getElementById("caseNo").textContent = data.check_id || (p.listing_id === "check" ? "" : p.listing_id) ||
       Math.abs([...data.text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7)).toString(36).toUpperCase().slice(0, 6);
     document.getElementById("caseDate").textContent = data.date ? data.date.split("-").reverse().join(".") : "";
     document.getElementById("verdict").textContent = data.verdict[L];
@@ -155,7 +158,12 @@
     if (data.card) { dl.hidden = false; dl.href = data.card; } else dl.hidden = true;
     const fo = document.getElementById("follow");   // §17.5: deep link into the bot (hidden without TELEGRAM_BOT_USERNAME)
     if (data.follow_url) { fo.hidden = false; fo.href = data.follow_url; } else fo.hidden = true;
-    if (replay) caseEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    // §17.7: the stored check has its own page and certificate
+    const cl = document.getElementById("caseLink"), ce = document.getElementById("certLink");
+    cl.hidden = !data.check_id || CASE_PAGE; ce.hidden = !data.check_id;
+    if (data.check_id) { cl.href = "/case/" + data.check_id; ce.href = `/cert/listing/${data.check_id}?lang=${LANG}`; }
+    document.getElementById("traceNote").hidden = data.trace_status !== "absent";
+    if (replay && !CASE_PAGE) caseEl.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   // §17.3: «Почему это важно» + article link, only for what the team has filled in adal/law.py
@@ -208,4 +216,10 @@
 
   const d = document.getElementById("date");
   if (d && !d.value) d.value = new Date().toISOString().slice(0, 10);
+
+  // §17.7 /case/{id}: the payload is embedded in the page
+  if (CASE_PAGE) {
+    try { last = { data: JSON.parse(document.getElementById("caseData").textContent), imgUrl: null }; show(last); }
+    catch (err) { console.error(err); }
+  }
 })();

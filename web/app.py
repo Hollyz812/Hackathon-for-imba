@@ -34,6 +34,18 @@ MAX_UPLOAD = 15 * 1024 * 1024
 app = FastAPI(title="Adal Baspana — Рентген сделки", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="static")
 templates = Jinja2Templates(directory=os.path.join(HERE, "templates"))
+
+
+def asset(name: str) -> str:
+    """/static/<name>?v=<mtime>: a changed file is never taken from the browser cache."""
+    try:
+        v = int(os.path.getmtime(os.path.join(HERE, "static", name)))
+    except OSError:
+        v = 0
+    return f"/static/{name}?v={v}"
+
+
+templates.env.globals["asset"] = asset
 checker = Checker()
 _store: Optional[Store] = None
 
@@ -50,7 +62,7 @@ def save_check(res: CheckResult, source: str) -> Optional[int]:
     """Anonymize + store a check (§17.2). A storage error never breaks the answer to the user."""
     try:
         return get_store().save_check(res.text, res.prediction, source=source, registry=checker.ctx.registry,
-                                      listing_date=res.date)
+                                      listing_date=res.date, trace=res.trace)
     except Exception as e:  # noqa: BLE001
         warn(f"web: could not store the check: {e!r}")
         return None
@@ -365,3 +377,16 @@ def cert_developer(request: Request, bin_: str, format: str = "pdf", lang: str =
     if c is None:
         raise HTTPException(404, "БИН не найден в реестре")
     return _cert_response(request, c, f"spravka_{bin_}", format, lang)
+
+
+# -- §17.7 «Дело» of a stored check ------------------------------------------------------------------
+@app.get("/case/{check_id}", response_class=HTMLResponse)
+def case_page(request: Request, check_id: int):
+    from .case import case_payload
+    ctx = {"page": "case", "info": checker.registry_info(), **_labels()}
+    item = get_store().get(check_id)
+    if item is None:
+        return templates.TemplateResponse(request, "notfound.html", {**ctx, "what": f"№ {check_id}"}, status_code=404)
+    data = case_payload(checker, get_store(), item)
+    data["follow_url"] = follow_url(item["prediction"].get("complex_id"), env("TELEGRAM_BOT_USERNAME"))
+    return templates.TemplateResponse(request, "case.html", {**ctx, "item": item, "data": data, "case_page": True})

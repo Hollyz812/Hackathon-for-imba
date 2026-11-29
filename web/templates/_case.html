@@ -1,0 +1,42 @@
+{# «Дело» (§13 buyer page, §17.7 /case/{id}); filled by buyer.js #}
+<section id="case" class="case" {{ "" if case_page else "hidden" }} aria-live="polite">
+  <div class="case-head sheet">
+    <div class="case-meta mono"><span data-i18n="case_no">ДЕЛО №</span> <span id="caseNo"></span> · <span id="caseDate"></span></div>
+    <h3 data-i18n="trace">Ход проверки</h3>
+    <ol id="trace" class="trace"></ol>
+    <p id="traceNote" class="hint" hidden data-i18n="trace_absent">Ход проверки для этой записи не сохранён: она сделана до того, как его стали хранить, а повторная проверка по реестру дала другой результат. Ниже — вывод и доказательства на момент проверки.</p>
+    <div id="verdictBox" class="verdict-box">
+      <h2 id="verdict"></h2>
+      <p id="head" class="head"></p>
+    </div>
+    <div id="stamp" class="stamp" aria-hidden="true"><b class="s1"></b><b class="s2"></b><small class="s3 mono"></small></div>
+  </div>
+  <div class="case-grid">
+    <div class="sheet original">
+      <h3 data-i18n="original">Оригинал</h3>
+      <div id="origText" class="orig-text"></div>
+      <div id="origImg" class="orig-img" hidden><img id="origImgEl" alt=""><div class="marks"></div></div>
+      <p class="hint" data-i18n="hint_marks">Жёлтым выделены точные цитаты, на которых основан вывод.</p>
+    </div>
+    <aside class="sheet details">
+      <h3 data-i18n="requisites">Реквизиты</h3>
+      <dl id="req" class="req"></dl>
+      <h3 data-i18n="flags">Признаки</h3>
+      <ul id="flags" class="chips"></ul>
+      <ul id="law" class="law" hidden></ul>
+      <h3 data-i18n="evidence">Доказательства</h3>
+      <ol id="evidence" class="evidence mono"></ol>
+    </aside>
+  </div>
+  <div class="sheet questions">
+    <h3 data-i18n="questions">Вопросы продавцу и застройщику</h3>
+    <ol id="questions"></ol>
+    <div class="actions">
+      <button id="copyQ" type="button" class="btn" data-i18n="copy_q">Скопировать вопросы</button>
+      <a id="download" class="btn ghost" download="rentgen-sdelki.png" data-i18n="download">Скачать карточку</a>
+      <a id="follow" class="btn ghost" target="_blank" rel="noopener" hidden data-i18n="follow">🔔 Следить за этим домом</a>
+      <a id="caseLink" class="btn ghost" hidden data-i18n="case_link">Ссылка на дело</a>
+      <a id="certLink" class="btn ghost" target="_blank" rel="noopener" hidden data-i18n="cert_pdf">Справка PDF</a>
+    </div>
+  </div>
+</section>

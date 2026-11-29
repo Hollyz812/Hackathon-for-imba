@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from typing import Optional
 
 _PHONE = re.compile(
     r"(?<![\d+])(?:\+?7|8)[\s\-.(]*\d{3}[\s\-.)]*\d{3}[\s\-.]*\d{2}[\s\-.]*\d{2}(?!\d)"
@@ -96,17 +97,48 @@ def anonymize(text: str) -> tuple[str, Anon]:
 
 def anonymize_prediction(text: str, pred: dict) -> tuple[str, dict]:
     """Anonymized text + a copy of the prediction whose text quotes are exact substrings of it."""
+    new_text, out, _ = anonymize_check(text, pred, None)
+    return new_text, out
+
+
+def anonymize_check(text: str, pred: dict, trace: Optional[list] = None) -> tuple[str, dict, Optional[list]]:
+    """Anonymized text, prediction and trace (§17.1): quotes are re-anchored to the anonymized text, the quote
+    inside a step title is replaced the same way, and titles are anonymized as a last guard."""
     new_text, an = anonymize(text)
+
+    def remap(q: str) -> str:
+        i = text.find(q)
+        if i < 0:
+            return q
+        a, b = an.remap(i, i + len(q))
+        return new_text[a:b]
+
     out = dict(pred)
     evs = []
     for e in pred.get("evidence") or []:
         e = dict(e)
         if e.get("type") == "text" and e.get("quote"):
-            i = text.find(e["quote"])
-            if i >= 0:
-                a, b = an.remap(i, i + len(e["quote"]))
-                e["quote"] = new_text[a:b]
+            e["quote"] = remap(e["quote"])
         evs.append(e)
     out["evidence"] = evs
-    return new_text, out
-
+    if trace is None:
+        return new_text, out, None
+    steps = []
+    for st in trace:
+        st = dict(st)
+        det = dict(st.get("detail") or {})
+        q = det.get("quote")
+        if q:
+            nq = remap(q)
+            det["quote"] = nq
+            for k in ("title_ru", "title_kk"):
+                if st.get(k):
+                    st[k] = st[k].replace(q, nq)
+        for k in ("title_ru", "title_kk"):
+            if st.get(k):
+                t, _ = anonymize(st[k])
+                if not q or det["quote"] in t:      # never break the quote inside the title
+                    st[k] = t
+        st["detail"] = det
+        steps.append(st)
+    return new_text, out, steps

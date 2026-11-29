@@ -48,8 +48,10 @@ HELP = (
     "Хабарландыру мәтінін, скриншотты/фотоны немесе дауыстық хабарламаны жіберіңіз."
 )
 BTN = {  # TODO(kk-review)
-    "ru": {"q": "📋 Скопировать вопросы", "lang": "ҚАЗ", "fwd": "📨 Переслать семье", "sub": "🔔 Следить за этим домом"},
-    "kk": {"q": "📋 Сұрақтарды көшіру", "lang": "РУС", "fwd": "📨 Отбасыға жіберу", "sub": "🔔 Осы үйді бақылау"},
+    "ru": {"q": "📋 Скопировать вопросы", "lang": "ҚАЗ", "fwd": "📨 Переслать семье", "sub": "🔔 Следить за этим домом",
+           "case": "📂 Открыть дело"},
+    "kk": {"q": "📋 Сұрақтарды көшіру", "lang": "РУС", "fwd": "📨 Отбасыға жіберу", "sub": "🔔 Осы үйді бақылау",
+           "case": "📂 Істі ашу"},
 }
 Q_TITLE = {"ru": "Вопросы продавцу / застройщику:", "kk": "Сатушыға / құрылыс салушыға сұрақтар:"}
 FWD = {"ru": "Проверка объявления о квартире (Adal Baspana)", "kk": "Пәтер туралы хабарландыруды тексеру (Adal Baspana)"}
@@ -60,15 +62,24 @@ class Stored:
     png: bytes
     pred: dict
     lang: str = "ru"
+    case_url: Optional[str] = None
 
 
 RESULTS: "OrderedDict[str, Stored]" = OrderedDict()
 DATES: dict[int, dt.date] = {}
 
 
-def remember(res: CheckResult) -> str:
+def case_url(check_id: Optional[int]) -> Optional[str]:
+    """§17.7: public link to /case/{id}; needs ADAL_WEB_URL (Telegram refuses localhost links in buttons)."""
+    base = (env("ADAL_WEB_URL") or "").strip().rstrip("/")
+    if not check_id or not base.startswith(("https://", "http://")):
+        return None
+    return f"{base}/case/{int(check_id)}"
+
+
+def remember(res: CheckResult, check_id: Optional[int] = None) -> str:
     rid = uuid.uuid4().hex[:12]
-    RESULTS[rid] = Stored(res.png(), res.prediction)
+    RESULTS[rid] = Stored(res.png(), res.prediction, case_url=case_url(check_id))
     while len(RESULTS) > MAX_RESULTS:
         RESULTS.popitem(last=False)
     return rid
@@ -79,7 +90,7 @@ def advice_html(pred: dict, lang: str) -> str:
     return f"<b>{html.escape(verdict(pred.get('risk', ''), lang))}</b>\n\n{html.escape(adv)}"
 
 
-def keyboard(rid: str, lang: str, follow: bool = False) -> InlineKeyboardMarkup:
+def keyboard(rid: str, lang: str, follow: bool = False, case: Optional[str] = None) -> InlineKeyboardMarkup:
     b = BTN[lang]
     rows = [
         [InlineKeyboardButton(text=b["q"], callback_data=f"q:{rid}"),
@@ -88,6 +99,8 @@ def keyboard(rid: str, lang: str, follow: bool = False) -> InlineKeyboardMarkup:
     ]
     if follow:  # §17.5: only when the listing is matched to a registry complex
         rows.append([InlineKeyboardButton(text=b["sub"], callback_data=f"s:{rid}")])
+    if case:    # §17.7
+        rows.append([InlineKeyboardButton(text=b["case"], url=case)])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -150,7 +163,7 @@ def save_check(res: CheckResult) -> Optional[int]:
     """Anonymize + store the check in var/adal.db (§17.2); never breaks the reply."""
     try:
         return get_store().save_check(res.text, res.prediction, source="bot", registry=checker.ctx.registry,
-                                 listing_date=res.date)
+                                      listing_date=res.date, trace=res.trace)
     except Exception as e:  # noqa: BLE001
         warn(f"bot: could not store the check: {e!r}")
         return None
@@ -159,11 +172,11 @@ def save_check(res: CheckResult) -> Optional[int]:
 async def send_result(message: Message, res: CheckResult, status: Optional[Message] = None) -> None:
     if status is not None and res.trace:
         await play_trace(status, res.trace)
-    save_check(res)
-    rid = remember(res)
+    rid = remember(res, save_check(res))
     await message.answer_photo(BufferedInputFile(res.png(), "xray.png"), caption=photo_caption(res))
     await message.answer(advice_html(res.prediction, "ru"),
-                         reply_markup=keyboard(rid, "ru", bool(res.prediction.get("complex_id"))))
+                         reply_markup=keyboard(rid, "ru", bool(res.prediction.get("complex_id")),
+                                               RESULTS[rid].case_url))
 
 
 # -- §17.4 contracts ----------------------------------------------------------------------------
@@ -496,7 +509,7 @@ async def cb_lang(cb: CallbackQuery) -> None:
     rid, st = got
     st.lang = "kk" if st.lang == "ru" else "ru"
     await cb.message.edit_text(advice_html(st.pred, st.lang),
-                               reply_markup=keyboard(rid, st.lang, bool(st.pred.get("complex_id"))))
+                               reply_markup=keyboard(rid, st.lang, bool(st.pred.get("complex_id")), st.case_url))
     await cb.answer()
 
 

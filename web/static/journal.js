@@ -145,7 +145,8 @@
         el("td", {}, r.complex_id
           ? el("a", { href: "/complex/" + encodeURIComponent(r.complex_id), text: r.complex_label || r.complex_id })
           : (r.match_status === "not_found" ? lbl("match", "not_found") : "—"),
-          el("span", { class: "lid", text: r.listing_id + (r.complex_id ? " · " + r.complex_id : "") })),
+          r.check_id ? el("a", { class: "lid", href: "/case/" + r.check_id, text: `${t("case_no")} ${r.check_id} · ${r.listing_id}` })
+            : el("span", { class: "lid", text: r.listing_id + (r.complex_id ? " · " + r.complex_id : "") })),
         el("td", {}, el("ul", { class: "chips" }, ...r.flags.map((f) => el("li", { class: "chip", title: f, text: lbl("flag", f) })))),
         quote,
         el("td", { class: "mono", text: r.source_ref || "—" }),

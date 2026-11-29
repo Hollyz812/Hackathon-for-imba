@@ -32,7 +32,7 @@ from .config import env
 from .db import Store, iso, utcnow
 from .io import warn
 from .models import Listing
-from .pipeline import Context, safe_predict
+from .pipeline import Context, safe_check
 
 LISTING_FIELDS = ("date", "price_kzt", "area_m2", "address_raw", "district_id", "source")
 FIRST_DAYS = 3            # first read of a channel: posts of the last N days (RADAR_FIRST_DAYS)
@@ -278,9 +278,10 @@ def ingest(raws: Iterable[RawListing], ctx: Context, store: Store, *, source: st
         summary["llm_calls"] = st.calls
     c = dataclasses.replace(ctx, llm_hits=hits)
     for it in items:
-        p = safe_predict(it, c).to_json_dict()
+        pred, trace = safe_check(it, c)
+        p = pred.to_json_dict()
         i = store.save_check(it.text, p, source=source, registry=ctx.registry, listing_date=it.date,
-                             received_at=now)
+                             received_at=now, trace=[s.model_dump() for s in trace])
         summary["new"] += 1
         summary["ids"].append(i)
         summary["risks"][p["risk"]] = summary["risks"].get(p["risk"], 0) + 1

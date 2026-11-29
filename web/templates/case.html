@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ "Дело №" }} {{ item.id }}{% endblock %}
+{% block main %}
+<section class="sheet case-intro">
+  <div class="case-meta mono">
+    <span data-i18n="case_no">ДЕЛО №</span> {{ item.id }} ·
+    <span data-i18n="case_received">принято</span> {{ data.received }} ·
+    <span data-i18n="case_src_{{ data.case_source }}">{{ data.case_source }}</span>
+  </div>
+  <p class="hint" data-i18n="case_stored">Сохранённая проверка: текст обезличен (контакты скрыты), вывод и доказательства — на момент проверки. Исходный скриншот не хранится, карточка нарисована по тексту.</p>
+  <div class="actions">
+    <a class="btn" href="/" data-i18n="case_new">Проверить другое объявление</a>
+    {% if data.prediction.complex_id %}<a class="btn ghost" href="/complex/{{ data.prediction.complex_id|urlencode }}" data-i18n="case_passport">Паспорт дома</a>{% endif %}
+  </div>
+</section>
+{% include "_case.html" %}
+{% endblock %}
+{% block scripts %}
+<script id="caseData" type="application/json">{{ data|tojson }}</script>
+<script src="{{ asset('buyer.js') }}"></script>
+{% endblock %}

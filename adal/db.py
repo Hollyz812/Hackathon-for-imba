@@ -14,7 +14,7 @@ import sqlite3
 from contextlib import closing
 from typing import Iterable, Optional
 
-from .anonymize import anonymize_prediction
+from .anonymize import anonymize_check
 from .config import env
 from .registry import Registry
 
@@ -63,9 +63,10 @@ class Store:
 
     # -- write ----------------------------------------------------------------------------------
     def save_check(self, text: str, pred: dict, *, source: str, registry: Optional[Registry] = None,
-                   listing_date: Optional[dt.date] = None, received_at: Optional[dt.datetime] = None) -> int:
-        """Anonymize and store one checked listing; returns its id."""
-        anon_text, anon_pred = anonymize_prediction(text or "", pred)
+                   listing_date: Optional[dt.date] = None, received_at: Optional[dt.datetime] = None,
+                   trace: Optional[list] = None) -> int:
+        """Anonymize and store one checked listing (with its §17.1 trace when given); returns its id."""
+        anon_text, anon_pred, anon_trace = anonymize_check(text or "", pred, trace)
         cid = pred.get("complex_id")
         bin_ = None
         if registry is not None and cid and cid in registry.complexes:
@@ -75,11 +76,12 @@ class Store:
         with closing(self.connect()) as c:
             cur = c.execute(
                 "INSERT INTO listings_checked (source, listing_id, received_at, listing_date, text, complex_id,"
-                " developer_bin, match_status, risk, flags, prediction) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                " developer_bin, match_status, risk, flags, prediction, trace) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (source, pred.get("listing_id"), iso(received_at or utcnow()),
                  listing_date.isoformat() if listing_date else None, anon_text, cid, bin_,
                  pred.get("match_status"), pred.get("risk"), json.dumps(pred.get("flags") or [], ensure_ascii=False),
-                 json.dumps(anon_pred, ensure_ascii=False)))
+                 json.dumps(anon_pred, ensure_ascii=False),
+                 json.dumps(anon_trace, ensure_ascii=False) if anon_trace is not None else None))
             c.commit()
             return int(cur.lastrowid)
 
@@ -89,7 +91,15 @@ class Store:
         d = dict(r)
         d["flags"] = json.loads(d["flags"])
         d["prediction"] = json.loads(d["prediction"])
+        d["trace"] = json.loads(d["trace"]) if d.get("trace") else None
         return d
+
+    def set_trace(self, check_id: int, trace: list) -> None:
+        """§17.7: keep a trace rebuilt for an older check (stored text is already anonymized)."""
+        with closing(self.connect()) as c:
+            c.execute("UPDATE listings_checked SET trace = ? WHERE id = ? AND trace IS NULL",
+                      (json.dumps(trace, ensure_ascii=False), check_id))
+            c.commit()
 
     def get(self, check_id: int) -> Optional[dict]:
         with closing(self.connect()) as c:
