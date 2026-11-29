@@ -34,13 +34,15 @@ class Hit:
 
 # ------------------------------------------------------------------ patterns
 # (flag, regex, base confidence, booster regex searched in the clause → HIGH)
-_AMOUNT = r"\d[\d\s]{2,}|\d+\s*(?:млн|тыс|мың|k\b)|тенге|тг\b|₸|сумм\w*|сома\w*"
+_AMOUNT = r"\d[\d\s]{2,}|\d+\s*(?:млн|тыс|мың|k\b|к(?!\w)|%)|тенге|тг\b|₸|сумм\w*|сома\w*"
+# Latin-script Kazakh / translit amounts and payment verbs
+_AMOUNT_LAT = r"\d[\d\s]{2,}|\d+\s*(?:mln|myn|k\b|%)|tg\b|tenge|audar\w*|tole\w*|toleu\w*|perev\w*"
 _PAY = r"внес\w*|внос\w*|оплат\w*|плат\w*|переве\w*|оформ\w*|закреп\w*|" + kk_re(r"төле\w*|аудар\w*|жарна\w*|енгіз\w*|рәсімде\w*")
 
 PATTERNS: list[tuple[str, str, float, Optional[str]]] = [
     # --- preliminary_contract
-    ("preliminary_contract", r"предварительн\w*\s+(?:договор\w*|дкп|дду|соглашени\w*)", 0.9, None),
-    ("preliminary_contract", r"(?:договор\w*|дкп)\s+предварительн\w*", 0.9, None),
+    ("preliminary_contract", r"предв[ао]ри?т?ельн\w*\s+(?:договор\w*|дкп|дду|соглашени\w*)", 0.9, None),
+    ("preliminary_contract", r"(?:договор\w*|дкп)\s+предв[ао]ри?т?ельн\w*", 0.9, None),
     ("preliminary_contract", r"договор\w*\s+о\s+намерени\w*|договор\w*\s+бронировани\w*", 0.6, _PAY),
     ("preliminary_contract", kk_re(r"алдын[\s-]*ала\s+(?:сату\s+|сатып\s+алу\s+)?(?:келісім[\s-]*шарт\w*|шарт\w*|келісім\w*)"), 0.9, None),
     ("preliminary_contract", r"predvaritel\w*\s+dogovor\w*|aldyn\s*ala\s+kelisim\w*", 0.9, None),
@@ -48,10 +50,21 @@ PATTERNS: list[tuple[str, str, float, Optional[str]]] = [
     ("early_booking", r"(?<!\w)(?:за)?брон(?![зе])\w*", 0.6, _AMOUNT + "|" + _PAY),
     ("early_booking", r"(?<!\w)bron\w*", 0.6, _AMOUNT + "|" + _PAY),
     ("early_booking", r"резервировани\w*\s+квартир\w*|зарезервир\w*", 0.5, _AMOUNT + "|" + _PAY),
+    # «закрепим квартиру за вами … перевести 10%», «пәтер сізге бекітіледі», «bekitip qoiamyz … 200 000 tg»:
+    # only with an amount / payment in the clause
+    ("early_booking", r"(?<!\w)закреп(?:им|ляем|лю|ить|лени\w*)\w*", 0.4, _AMOUNT + "|" + _PAY),
+    ("early_booking", kk_re(r"(?<!\w)бекіт\w*"), 0.4, _AMOUNT + "|" + _PAY),
+    ("early_booking", r"(?<!\w)bekit\w*", 0.4, _AMOUNT_LAT),
+    # «задаток 500 мың» – money to hold the flat
+    ("early_booking", r"(?<!\w)задат\w*|" + kk_re(r"(?<!\w)кепіл[\s-]*ақы\w*"), 0.4, _AMOUNT + "|" + _PAY),
     # --- direct_installment
     ("direct_installment", r"рассроч\w*", 0.4,
      r"застройщик\w*|без\s+банк\w*|без\s+участия\s+банк\w*|напрямую|беспроцент\w*|без\s+процент\w*|0\s*%|"
      r"до\s+сдачи|до\s+ввода|от\s+застройщика|без\s+переплат\w*|без\s+первоначальн\w*"),
+    # «остаток частями напрямую нам, без банков»
+    ("direct_installment", r"(?<!\w)частями|(?<!\w)по\s+частям", 0.4,
+     r"застройщик\w*|без\s+банк\w*|без\s+участия\s+банк\w*|напрямую|беспроцент\w*|без\s+процент\w*|до\s+сдачи|"
+     r"до\s+ввода|без\s+переплат\w*"),
     ("direct_installment", kk_re(r"бөліп[\s-]*төле\w*"), 0.4,
      kk_re(r"құрылыс\s+салушы\w*|банксіз|пайызсыз|үстемесіз|тікелей")),
     ("direct_installment", r"rassroch\w*", 0.4, r"zastroysh\w*|bez\s+bank\w*"),
@@ -75,8 +88,8 @@ _DDU_CONTEXT = re.compile(r"договор\w*\s+(?:о\s+)?долев\w*\s+уча
 
 # Trigger words that make the LLM worth calling even without a rule hit.
 TRIGGERS = re.compile(
-    r"договор|взнос|рассроч|брон|пай|паев|долев|кооператив|резерв|задат|аванс|предоплат|" +
-    kk_re(r"келісім|шарт|жарна|бөліп|үлес|брон"))
+    r"договор|взнос|рассроч|брон|пай|паев|долев|кооператив|резерв|задат|аванс|предоплат|закреп|частям|предв|" +
+    r"bron|bekit|kelisim|shart|bolip|" + kk_re(r"келісім|шарт|жарна|бөліп|үлес|брон|бекіт"))
 
 # ------------------------------------------------------------------ filters
 _RU_NEG_BEFORE = {"не", "нет", "без", "ни", "никакой", "никаких", "никакие", "никакую", "нету", "ниикакой"}
@@ -86,17 +99,32 @@ _RU_NEG_AFTER = re.compile(r"(?<!\w)(?:не|нет|отсутств\w*|нево�
 _KK_NEG_VERB = re.compile(
     r"\w+(?:ма|ме|ба|бе|па|пе)(?:ймын|ймыз|йміз|йсың|йсыз|йсіз|йсыңдар|йды|йді|йтын|йтін|йтынбыз|йтінбіз|"
     r"ған|ген|ғанбыз|генбіз|ңыз|ңіз|ңдар|ңдер|сын|сін|ушы|уші|у|йық|йік)(?!\w)")
-_KK_NEG_WORD = re.compile(kk_re(r"(?<!\w)(?:емес|жоқ|қажет\s+емес|керек\s+емес|талап\s+етілмейді)(?!\w)"))
+_KK_NEG_WORD = re.compile(kk_re(r"(?<!\w)(?:емес\w*|жоқ|қажет\s+емес|керек\s+емес|талап\s+етілмейді)(?!\w)"))
 _KK_WITHOUT = re.compile(r"\w+(?:сыз|сіз)(?!\w)")
 
 _WARN = re.compile(
     r"остерега\w*|осторожн\w*|предупрежда\w*|предупреждени\w*|предостерег\w*|мошен\w*|прокуратур\w*|"
     r"полици\w*|запрещ\w*|незаконн\w*|нелегальн\w*|по\s+закону|согласно\s+закону|что\s+такое|будьте\s+бдительн\w*|"
     r"не\s+ведитесь|не\s+верьте|напомина\w*|разъясня\w*|разъяснени\w*|уголовн\w*|обманут\w*|пострадавш\w*|"
-    r"risk|" + kk_re(r"сақ\s+болы\w*|абай\s+болы\w*|ескерт\w*|алаяқ\w*|заңсыз\w*|тыйым\w*|заң\s+бойынша|алданба\w*"))
+    r"risk|" + kk_re(r"сақ\s+болы\w*|абай\s+болы\w*|абайла\w*|ескерт\w*|алаяқ\w*|заңсыз\w*|тыйым\w*|заң\s+бойынша|"
+          r"алданба\w*|алданды\w*|алданып\w*"))
 _REPORT = re.compile(r"говор\w*|сказал\w*|пишут|писал\w*|заявил\w*|утвержда\w*|сообщ\w*|по\s+словам|" +
-                     kk_re(r"деді|айтты|дейді|айтады|жазды|хабарла\w*"))
+                     kk_re(r"деді|айтты|дейді|айтады|жазды|хабарла\w*|деп|деген\w*|дейтін\w*"))
 _FREE_VIEW = re.compile(r"бесплатн\w*|" + kk_re(r"тегін"))
+# «бронируем на 3 дня бесплатно, никаких денег не берём» – a free booking is not a paid one
+_FREE_BOOKING = re.compile(r"бесплатн\w*|безвозмездн\w*|без\s+(?:оплат\w*|денег|предоплат\w*)|никаких\s+(?:денег|оплат\w*|предоплат\w*)|"
+                           + kk_re(r"тегін|ақысыз|ақшасыз"))
+# «рассрочку даёт банк», «рассрочка через банки-партнёры» – a bank product, not a payment to the developer
+_BANK_INSTALLMENT = re.compile(
+    r"через\s+банк\w*|банк\w*[\s-]+партн\w*|(?:да[её]т|предоставля\w*|оформля\w*|выда[её]т)\s+банк\w*|"
+    r"банк\w*\s+(?:да[её]т|предоставля\w*|выда[её]т)|от\s+банк\w*|" + kk_re(r"банк\s+арқылы|банктен|банк\s+береді"))
+_NO_BANK = re.compile(r"без\s+(?:участия\s+)?банк\w*|" + kk_re(r"банксыз|банксіз"))
+# Kazakh is verb-final: «X, Y сияқты схемаларды қабылдамаймыз» negates the objects at the start of the clause.
+# Only verbs of accepting / doing / offering, and only up to a dash / colon (a new predicate).
+_KK_NEG_FINAL = re.compile(kk_re(
+    r"(?:қабылда|жаса|ал|ұсын|сұра|жина|рәсімде|істе|оформлять\s+ет|талап\s+ет)"
+    r"(?:ма|ме|ба|бе|па|пе)(?:ймыз|йміз|ймын|ймын|йды|йді|ңыз|ңіз|йтынбыз|йтінбіз|ймыз)"))
+_FINAL_STOP = re.compile(r"[—–:;]|\s-\s")
 _VIEW = re.compile(r"просмотр\w*|показ\w*|экскурси\w*|" + kk_re(r"көру\w*|көрсет\w*"))
 _SUBCLAUSE_SPLIT = re.compile(r"[,()\-–—]")
 
@@ -138,6 +166,13 @@ def negated(f: str, cs: int, ce: int, start: int, end: int) -> bool:
         if _KK_NEG_VERB.fullmatch(t) and len(t) > 4:
             return True
     if _KK_NEG_WORD.search(" ".join(atoks)):
+        return True
+    # verb-final Kazakh: the last word before the clause end / a dash is «қабылдамаймыз», «жасамаймыз» …
+    rest = f[end:ce]
+    stop = _FINAL_STOP.search(rest)
+    rest = rest[:stop.start()] if stop else rest
+    words = re.findall(r"\w+", rest)
+    if words and _KK_NEG_FINAL.fullmatch(words[-1]):
         return True
     return False
 
@@ -183,6 +218,11 @@ def detect(text: str, keep_rejected: bool = False) -> list[Hit]:
                 hit.rejected = "reported_speech"
             elif flag == "early_booking" and _VIEW.search(clause) and not re.search(_AMOUNT, clause):
                 hit.rejected = "free_viewing"
+            elif flag == "early_booking" and _FREE_BOOKING.search(clause) and not re.search(_AMOUNT, clause):
+                hit.rejected = "free_booking"
+            elif flag == "direct_installment" and _BANK_INSTALLMENT.search(clause) \
+                    and not _NO_BANK.search(clause):
+                hit.rejected = "bank_installment"
             if hit.rejected:
                 rejected.append(hit)
                 continue
