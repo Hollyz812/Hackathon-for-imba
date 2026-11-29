@@ -251,3 +251,117 @@ async def api_contract(text: str = Form(""), file: Optional[UploadFile] = File(N
     else:
         raise HTTPException(400, "Нужен текст договора, фото или PDF")
     return Response(orjson.dumps(contract_payload(res)), media_type="application/json")
+
+
+# -- §17.6 radar: journal tabs from the DB, manual import, certificates -----------------------------
+TODAY_MAX_DAYS = 31
+
+
+def _start_of_today() -> dt.datetime:
+    tz = passport.local_tz()
+    now = utcnow().astimezone(tz)
+    return now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(dt.timezone.utc)
+
+
+def _since(since: Optional[str], days: Optional[int]) -> dt.datetime:
+    """`days` → the last N days; `since` (ISO, e.g. the browser's last visit) → from then, at most 31 days back;
+    neither / unreadable → the start of today (UTC+5)."""
+    now = utcnow()
+    if days:
+        return now - dt.timedelta(days=max(1, min(int(days), 365)))
+    if since:
+        try:
+            t = dt.datetime.fromisoformat(since.strip().replace("Z", "+00:00"))
+            t = t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
+            return max(min(t, now), now - dt.timedelta(days=TODAY_MAX_DAYS))
+        except ValueError:
+            pass
+    return _start_of_today()
+
+
+def _radar_journal(since: Optional[str], days: Optional[int]) -> dict:
+    s = _since(since, days)
+    j = journal.build_db(get_store().recent(s), checker.ctx.registry, passport.local_tz())
+    j["since"] = s.strftime("%Y-%m-%dT%H:%M:%SZ")
+    j["since_local"] = s.astimezone(passport.local_tz()).strftime("%d.%m.%Y %H:%M")
+    return j
+
+
+@app.get("/api/radar")
+def api_radar(since: Optional[str] = None, days: Optional[int] = None):
+    return Response(orjson.dumps(_radar_journal(since, days)), media_type="application/json")
+
+
+@app.get("/api/radar.xlsx")
+def api_radar_xlsx(since: Optional[str] = None, days: Optional[int] = None, flags: str = "", risks: str = ""):
+    j = _radar_journal(since, days)
+    rows = journal.filter_rows(j["rows"], [f for f in flags.split(",") if f], [r for r in risks.split(",") if r])
+    return Response(journal.to_xlsx(rows),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="radar.xlsx"'})
+
+
+@app.get("/api/radar/developers")
+def api_radar_developers(days: int = 7):
+    s = _since(None, days)
+    d = journal.developers(get_store().recent(s), checker.ctx.registry)
+    d["days"] = days
+    return Response(orjson.dumps(d), media_type="application/json")
+
+
+@app.post("/api/radar/import")
+async def api_radar_import(file: UploadFile = File(...)):
+    """ManualImport: JSONL / CSV → anonymize → pipeline → listings_checked (source=import), checked right away."""
+    from adal import flags_llm, radar
+    data = await file.read()
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, "Файл больше 15 МБ")
+    src = radar.ManualImport(data, file.filename or "upload")
+    cfg = flags_llm.LLMConfig.from_env()
+    if not checker.use_llm:
+        cfg.api_key = ""
+
+    def work():
+        raws = src.fetch(None)
+        return radar.ingest(raws, checker.ctx, get_store(), source=src.db_source, llm_cfg=cfg)
+
+    s = await run_in_threadpool(work)
+    s["errors"] = src.errors[:20]
+    s.pop("ids", None)
+    return Response(orjson.dumps(s), media_type="application/json")
+
+
+def _cert_response(request: Request, c: dict, name: str, format: str, lang: str):
+    from . import cert
+    ctx = {"c": c, "L": 1 if lang == "kk" else 0, "RISK": passport.RISK, "FLAG": passport.FLAG,
+           "risk_order": journal.RISK_ORDER, "tz_hours": env("ADAL_UTC_OFFSET") or 5}
+    if format != "html" and cert.pdf_available():
+        html = templates.get_template("cert.html").render({**ctx, "html_mode": False})
+        try:
+            pdf = cert.to_pdf(html)
+            return Response(pdf, media_type="application/pdf",
+                            headers={"Content-Disposition": f'inline; filename="{name}.pdf"'})
+        except Exception as e:  # noqa: BLE001
+            warn(f"web: PDF failed, serving HTML: {e!r}")
+    return templates.TemplateResponse(request, "cert.html", {**ctx, "html_mode": True,
+                                                             "pdf_ok": cert.pdf_available()})
+
+
+@app.get("/cert/listing/{check_id}")
+def cert_listing(request: Request, check_id: int, format: str = "pdf", lang: str = "ru"):
+    from . import cert
+    item = get_store().get(check_id)
+    if item is None:
+        raise HTTPException(404, "Нет такой проверки")
+    return _cert_response(request, cert.listing_cert(checker.ctx.registry, item, utcnow()),
+                          f"spravka_{check_id}", format, lang)
+
+
+@app.get("/cert/developer/{bin_}")
+def cert_developer(request: Request, bin_: str, format: str = "pdf", lang: str = "ru"):
+    from . import cert
+    c = cert.developer_cert(checker.ctx.registry, get_store(), bin_, utcnow()) \
+        if re.fullmatch(r"\d{12}", bin_) else None
+    if c is None:
+        raise HTTPException(404, "БИН не найден в реестре")
+    return _cert_response(request, c, f"spravka_{bin_}", format, lang)

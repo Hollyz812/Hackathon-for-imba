@@ -6,7 +6,7 @@ OUT      ?= predictions_val.jsonl
 LABELS   ?= data/labels_val.jsonl
 BASELINE_OUT ?= baseline_val.jsonl
 
-.PHONY: predict test metrics baseline metrics-baseline schemas bot web db-import registry-apply demo-registry-update
+.PHONY: predict test metrics baseline metrics-baseline schemas bot web db-import registry-apply demo-registry-update radar
 
 predict:   ; "$(PYTHON)" -m adal.cli check --listings "$(LISTINGS)" --registry "$(REGISTRY)" --prices "$(PRICES)" --out "$(OUT)" && "$(PYTHON)" -m adal.cli validate --listings "$(LISTINGS)" --predictions "$(OUT)"
 test:      ; "$(PYTHON)" -m pytest -q
@@ -22,3 +22,6 @@ web:       ; ADAL_REGISTRY="$(REGISTRY)" ADAL_PRICES="$(PRICES)" "$(PYTHON)" -m 
 NEW      ?= data/demo/registry_next.csv
 registry-apply: ; "$(PYTHON)" -m adal.cli registry-apply --new "$(NEW)" --registry "$(REGISTRY)"
 demo-registry-update: ; "$(PYTHON)" -m adal.cli registry-apply --new data/demo/registry_next.csv --registry "$(REGISTRY)"
+# §17.6 radar: open Telegram channels (RADAR_CHANNELS, Telethon session in .env) and/or a file (IMPORT=...)
+IMPORT   ?=
+radar:     ; "$(PYTHON)" -m adal.cli radar run --registry "$(REGISTRY)" --prices "$(PRICES)" $(if $(IMPORT),--import "$(IMPORT)")

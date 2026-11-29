@@ -1,6 +1,7 @@
 """Specialist journal: predictions.jsonl + listings.jsonl → sorted rows, counters, map points, Excel."""
 from __future__ import annotations
 
+import datetime as dt
 import io
 from typing import Optional
 
@@ -44,10 +45,24 @@ def coords(reg: Registry, cid: Optional[str]) -> Optional[tuple[float, float]]:
 
 
 def build(preds: list[dict], listings: dict[str, dict], reg: Registry) -> dict:
+    return _build([(p, listings.get(str(p.get("listing_id")), {}), {}) for p in preds], reg)
+
+
+def build_db(items: list[dict], reg: Registry, tz: dt.tzinfo) -> dict:
+    """§17.6: checked listings from the DB (newest first) → the same journal rows + check_id and intake time."""
+    entries = []
+    for it in items:
+        t = dt.datetime.strptime(it["received_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+        entries.append((it["prediction"], {"text": it["text"], "date": it["listing_date"], "source": it["source"]},
+                        {"check_id": it["id"], "received": t.astimezone(tz).strftime("%d.%m.%Y %H:%M"),
+                         "developer_bin": it.get("developer_bin")}))
+    return _build(entries, reg)
+
+
+def _build(entries: list[tuple[dict, dict, dict]], reg: Registry) -> dict:
     rows = []
-    for n, p in enumerate(preds):
+    for n, (p, lst, extra) in enumerate(entries):
         lid = str(p.get("listing_id"))
-        lst = listings.get(lid, {})
         evs = p.get("evidence") or []
         quote = next((e.get("quote") for e in evs if e.get("type") == "text"), None)
         src = next((e.get("source_ref") for e in evs if e.get("source_ref")), None)
@@ -64,7 +79,7 @@ def build(preds: list[dict], listings: dict[str, dict], reg: Registry) -> dict:
             "complex_label": cx.label if cx else None, "match_status": p.get("match_status"),
             "flags": p.get("flags") or [], "quote": quote, "snippet": snip, "mark": mark,
             "source_ref": src, "date": lst.get("date"), "source": lst.get("source"),
-            "lat": ll[0] if ll else None, "lon": ll[1] if ll else None,
+            "lat": ll[0] if ll else None, "lon": ll[1] if ll else None, **extra,
         })
     rows.sort(key=lambda r: (_rank(r["risk"]), r["n"]))
     counts = {r: 0 for r in RISK_ORDER}
@@ -82,6 +97,32 @@ def build(preds: list[dict], listings: dict[str, dict], reg: Registry) -> dict:
             pt["risk"] = r["risk"]
     flags = sorted({f for r in rows for f in r["flags"]})
     return {"rows": rows, "counts": counts, "points": list(points.values()), "flags": flags}
+
+
+def developers(items: list[dict], reg: Registry) -> dict:
+    """§17.6 «Застройщики»: checked listings grouped by the developer BIN (from the registry row active on the
+    listing date). Listings without a BIN (not matched) are only counted."""
+    by: dict[str, dict] = {}
+    no_bin = 0
+    for it in items:
+        b = it.get("developer_bin")
+        if not b:
+            no_bin += 1
+            continue
+        d = by.setdefault(b, {"bin": b, "total": 0, "risks": {r: 0 for r in RISK_ORDER}, "flags": {}, "complexes": set()})
+        d["total"] += 1
+        d["risks"][it["risk"]] = d["risks"].get(it["risk"], 0) + 1
+        for f in it["flags"]:
+            d["flags"][f] = d["flags"].get(f, 0) + 1
+        if it.get("complex_id"):
+            d["complexes"].add(it["complex_id"])
+    rows = []
+    for b, d in by.items():
+        names = sorted({r.developer for r in reg.rows if r.developer_bin == b and r.developer})
+        rows.append({**d, "names": names, "complexes": sorted(d["complexes"]),
+                     "flags": sorted(d["flags"].items(), key=lambda kv: (-kv[1], kv[0]))})
+    rows.sort(key=lambda d: (-d["risks"]["red"], -d["risks"]["yellow"], -d["total"], d["bin"]))
+    return {"rows": rows, "no_bin": no_bin, "total": len(items)}
 
 
 def filter_rows(rows: list[dict], flags: list[str], risks: Optional[list[str]] = None) -> list[dict]:

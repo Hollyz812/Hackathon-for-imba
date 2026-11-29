@@ -224,5 +224,65 @@ def schemas(out_dir: str = "schemas"):
     write_schemas(out_dir)
 
 
+# ---------------------------------------------------------------------------------------------- §17.6 radar
+radar_app = typer.Typer(add_completion=False, help="§17.6 radar: open Telegram channels / file import → journal")
+app.add_typer(radar_app, name="radar")
+
+
+@radar_app.command("run")
+def radar_run(import_: Optional[str] = typer.Option(None, "--import", help="JSONL/CSV file of listings to take in"),
+              registry: str = typer.Option("data/registry.csv"),
+              prices: str = typer.Option("data/market_prices.csv"),
+              db: Optional[str] = typer.Option(None),
+              no_llm: bool = typer.Option(False, "--no-llm", help="rules only")):
+    """New listings from the sources → anonymize → pipeline → listings_checked. Telegram is off without keys."""
+    import os
+    from . import radar
+    from .db import Store
+    store = Store(db)
+    sources: list = []
+    if import_:
+        if not os.path.exists(import_):
+            warn(f"radar: file not found: {import_}")
+            raise typer.Exit(2)
+        with open(import_, "rb") as f:
+            sources.append(radar.ManualImport(f.read(), os.path.basename(import_)))
+    tg, why = radar.TelegramChannels.from_env(store)
+    if tg is not None:
+        sources.append(tg)
+    else:
+        warn(f"radar: Telegram source is off – {why}")
+    cfg = flags_llm.LLMConfig.from_env()
+    if no_llm:
+        cfg.api_key = ""
+    for s in radar.run(sources, _context(registry, prices), store, llm_cfg=cfg):
+        for e in s.get("errors") or []:
+            warn(f"radar: {s['source']}: {e}")
+        if "error" in s:
+            continue
+        print(f"[adal] radar {s['source']}: received {s['received']}, new {s['new']}, already taken "
+              f"{s['duplicates']}, invalid {s['invalid']}; risks={s['risks']} → {store.path}", file=sys.stderr)
+
+
+@radar_app.command("login")
+def radar_login():
+    """Create TELEGRAM_SESSION once (phone + code are typed by the operator; nothing is stored by this command)."""
+    from .config import env
+    api_id, api_hash = env("TELEGRAM_API_ID") or "", env("TELEGRAM_API_HASH") or ""
+    if not api_id.strip().isdigit() or not api_hash.strip():
+        warn("radar login: set TELEGRAM_API_ID and TELEGRAM_API_HASH in .env (https://my.telegram.org)")
+        raise typer.Exit(2)
+    try:
+        from telethon.sessions import StringSession
+        from telethon.sync import TelegramClient
+    except ImportError:
+        warn("radar login: telethon is not installed")
+        raise typer.Exit(2)
+    with TelegramClient(StringSession(), int(api_id), api_hash.strip()) as client:
+        session = client.session.save()
+    print("Add this line to .env (it is a secret: do not commit or share it):", file=sys.stderr)
+    print(f"TELEGRAM_SESSION={session}")
+
+
 if __name__ == "__main__":
     app()

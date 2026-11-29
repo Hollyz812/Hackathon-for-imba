@@ -229,3 +229,15 @@ section.sheet + section, section + section.sheet { margin-top: 16px; }
 /* registry events on the house passport (§17.5) */
 .events { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .events li { border-left: 3px solid var(--blue); padding-left: 10px; }
+
+/* §17.6 radar tabs */
+.tabs { display: flex; gap: 0; flex-wrap: wrap; border-bottom: 2px solid var(--ink); margin: 14px 0 14px; }
+.tabs button { font: 700 1rem var(--narrow); text-transform: uppercase; letter-spacing: .04em; background: transparent;
+  color: var(--ink); border: 1.5px solid transparent; border-bottom: 0; padding: 8px 14px; cursor: pointer; margin-bottom: -2px; }
+.tabs button[aria-selected="true"] { border-color: var(--ink); background: var(--sheet); border-bottom: 2px solid var(--sheet); }
+.tabhead { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: space-between; margin: 0 0 12px; }
+.page-journal .jform { margin: 0 0 8px; }
+.page-journal .jform .lead { flex-basis: 100%; margin: 0; }
+.btn.small { padding: 3px 9px; font-size: .8rem; }
+[hidden] { display: none !important; }
+@media (max-width: 560px) { .tabs button { padding: 7px 9px; font-size: .9rem; } }

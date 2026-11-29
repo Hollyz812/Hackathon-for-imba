@@ -174,3 +174,32 @@ class Store:
             c.executemany("INSERT OR IGNORE INTO notifications (event_id, chat_id, sent_at, status) VALUES (?,?,?,?)",
                           [(int(i), int(chat_id), ts, status) for i in event_ids])
             c.commit()
+
+    # -- §17.6 radar ------------------------------------------------------------------------------
+    def has_listing(self, source: str, listing_id: str) -> bool:
+        with closing(self.connect()) as c:
+            return c.execute("SELECT 1 FROM listings_checked WHERE source = ? AND listing_id = ? LIMIT 1",
+                             (source, listing_id)).fetchone() is not None
+
+    def state_get(self, source: str, key: str) -> Optional[str]:
+        with closing(self.connect()) as c:
+            r = c.execute("SELECT value FROM radar_state WHERE source = ? AND key = ?", (source, key)).fetchone()
+        return r[0] if r else None
+
+    def state_set(self, source: str, key: str, value: str, now: Optional[dt.datetime] = None) -> None:
+        with closing(self.connect()) as c:
+            c.execute("INSERT INTO radar_state (source, key, value, updated_at) VALUES (?,?,?,?)"
+                      " ON CONFLICT(source, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                      (source, key, str(value), iso(now or utcnow())))
+            c.commit()
+
+    def recent(self, since: dt.datetime, until: Optional[dt.datetime] = None, limit: int = 5000) -> list[dict]:
+        """Checked listings received in [since, until), newest first."""
+        q = "SELECT * FROM listings_checked WHERE received_at >= ?"
+        args: list = [iso(since)]
+        if until is not None:
+            q += " AND received_at < ?"
+            args.append(iso(until))
+        with closing(self.connect()) as c:
+            rs = c.execute(q + " ORDER BY received_at DESC, id DESC LIMIT ?", (*args, limit)).fetchall()
+        return [self._row(r) for r in rs]

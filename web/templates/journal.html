@@ -6,13 +6,41 @@
 {% block main %}
 <section class="sheet intake">
   <h1 data-i18n="journal_title">Журнал специалиста</h1>
-  <p class="lead" data-i18n="journal_lead">Загрузите predictions.jsonl (выход make predict) и исходный listings.jsonl — получите реестр дел, отсортированный по уровню риска.</p>
-  <form id="jForm" class="jform">
+  <p class="lead" data-i18n="radar_lead">Радар: объявления из открытых Telegram-каналов и импорта файлов проверяются сразу при приёме. Контакты скрываются до записи в базу.</p>
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="today" data-i18n="tab_today">Сегодня</button>
+    <button type="button" role="tab" data-tab="devs" data-i18n="tab_devs">Застройщики</button>
+    <button type="button" role="tab" data-tab="all" data-i18n="tab_all">Все за 30 дней</button>
+    <button type="button" role="tab" data-tab="file" data-i18n="tab_file">Из файла</button>
+  </div>
+  <div id="todayHead" class="tabhead" hidden>
+    <span class="mono small"><span data-i18n="since">Новые с</span> <b id="sinceText">—</b></span>
+    <button id="markSeen" class="btn" type="button" data-i18n="mark_seen">Отметить просмотренным</button>
+  </div>
+  <form id="impForm" class="jform" hidden>
+    <label class="filebox"><span class="mono" data-i18n="imp_file">Объявления JSONL / CSV</span><input type="file" name="file" accept=".jsonl,.json,.csv,.txt" required></label>
+    <button class="btn" type="submit" data-i18n="imp_go">Импортировать и проверить</button>
+    <span id="impStatus" class="status" role="status"></span>
+  </form>
+  <form id="jForm" class="jform" hidden>
+    <p class="lead" data-i18n="journal_lead">Загрузите predictions.jsonl (выход make predict) и исходный listings.jsonl — получите реестр дел, отсортированный по уровню риска.</p>
     <label class="filebox"><span class="mono">predictions.jsonl</span><input type="file" name="predictions" accept=".jsonl,.json,.txt" required></label>
     <label class="filebox"><span class="mono">listings.jsonl</span> <small data-i18n="optional">необязательно</small><input type="file" name="listings" accept=".jsonl,.json,.txt"></label>
     <button class="btn primary" type="submit" data-i18n="open">Открыть журнал</button>
-    <span id="jStatus" class="status" role="status"></span>
   </form>
+  <span id="jStatus" class="status" role="status"></span>
+</section>
+
+<section id="devView" class="sheet" hidden>
+  <h3><span data-i18n="devs_title">Застройщики: объявления за 7 дней</span> · <span id="devTotal">0</span></h3>
+  <div class="table-wrap">
+    <table class="journal">
+      <thead><tr><th data-i18n="th_dev">Застройщик / БИН</th><th data-i18n="th_total">Объявлений</th>
+        <th data-i18n="th_risk">Уровень</th><th data-i18n="th_flags">Признаки</th><th data-i18n="th_cert">Справка</th></tr></thead>
+      <tbody id="devBody"></tbody>
+    </table>
+  </div>
+  <p id="devNoBin" class="hint"></p>
 </section>
 
 <section id="jView" hidden>
@@ -26,7 +54,7 @@
     <table class="journal">
       <thead><tr>
         <th data-i18n="th_risk">Уровень</th><th data-i18n="th_obj">ЖК / корпус</th><th data-i18n="th_flags">Признаки</th>
-        <th data-i18n="th_quote">Цитата</th><th>source_ref</th><th data-i18n="th_date">Дата</th>
+        <th data-i18n="th_quote">Цитата</th><th>source_ref</th><th data-i18n="th_date">Дата</th><th class="dbcol" data-i18n="th_cert">Справка</th>
       </tr></thead>
       <tbody id="jBody"></tbody>
     </table>

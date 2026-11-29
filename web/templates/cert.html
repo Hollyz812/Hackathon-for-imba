@@ -1,0 +1,177 @@
+{#- §17.6 certificate («справка»): one listing or one developer. Standalone page: rendered to PDF by WeasyPrint,
+    or served as HTML for printing. One language per document (L = 0 ru, 1 kk). -#}
+{%- macro T(ru, kk) %}{{ kk if L else ru }}{% endmacro -%}
+{%- macro tr(pair) %}{% if pair %}{{ pair[L] }}{% else %}—{% endif %}{% endmacro -%}
+{%- macro ref(val, is_url) %}{% if val %}{% if is_url %}<a href="{{ val }}">{{ val }}</a>{% else %}{{ val }}{% endif %}{% else %}—{% endif %}{% endmacro -%}
+{%- macro snip(r) %}{% if r.mark %}{{ r.snippet[:r.mark[0]] }}<mark>{{ r.snippet[r.mark[0]:r.mark[1]] }}</mark>{{ r.snippet[r.mark[1]:] }}{% else %}{{ r.snippet }}{% endif %}{% endmacro -%}
+{%- macro regtable(rows) %}
+<table class="reg">
+  <thead><tr><th>{{ T("Период", "Кезең") }}</th><th>{{ T("Стадия", "Кезеңі") }}</th><th>{{ T("Основание", "Негіз") }}</th>
+    <th>{{ T("Застройщик", "Құрылыс салушы") }}</th><th>{{ T("Документ", "Құжат") }}</th><th>source_ref</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr class="{{ 'active' if r.active }}">
+      <td class="mono">{{ r.from }} — {{ r.to or T("открыт", "ашық") }}{% if r.active %}<br><b>{{ T("действует на дату", "күнге қолданыста") }}</b>{% endif %}</td>
+      <td>{{ tr(r.status_l) }}</td><td>{{ tr(r.basis_l) }}</td>
+      <td>{{ r.developer or "—" }}{% if r.developer_bin %}<br><span class="mono">{{ T("БИН", "БСН") }} {{ r.developer_bin }}</span>{% endif %}</td>
+      <td class="mono">{{ ref(r.document_ref, r.document_is_url) }}</td>
+      <td class="mono">{{ ref(r.source_ref, r.source_is_url) }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endmacro -%}
+<!doctype html>
+<html lang="{{ 'kk' if L else 'ru' }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ T("Справка", "Анықтама") }} {% if c.kind == "listing" %}№ {{ c.no }}{% else %}{{ T("БИН", "БСН") }} {{ c.bin }}{% endif %} · Adal Baspana</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm 18mm;
+          @bottom-left { content: "{{ tr(c.note) }}"; font: 8pt "DejaVu Sans", Arial, sans-serif; color: #555; }
+          @bottom-right { content: counter(page) " / " counter(pages); font: 8pt "DejaVu Sans Mono", monospace; color: #555; } }
+  :root { --paper: #F4EFE6; --ink: #1B1B1F; --muted: #5A5A63; --line: #CFC6B6; --mark: rgba(255, 225, 77, .6); }
+  * { box-sizing: border-box; }
+  html { background: #E9E3D8; }
+  body { margin: 0 auto; max-width: 210mm; background: var(--paper); color: var(--ink);
+         font: 10pt/1.45 "DejaVu Sans", Inter, Arial, sans-serif; padding: 14mm 14mm 18mm; }
+  @media print { html, body { background: #fff; } body { padding: 0; max-width: none; } .noprint { display: none !important; } }
+  @media screen and (max-width: 640px) { body { padding: 16px; } }
+  h1, h2, .stamp { font-family: "DejaVu Sans Condensed", "PT Sans Narrow", "Arial Narrow", sans-serif; font-stretch: condensed; }
+  h1 { font-size: 17pt; margin: 0 0 2mm; letter-spacing: .02em; text-transform: uppercase; }
+  h2 { font-size: 11.5pt; margin: 7mm 0 2mm; text-transform: uppercase; letter-spacing: .04em;
+       border-bottom: 1.5px solid var(--ink); padding-bottom: 1mm; }
+  .mono, table.req td.v { font-family: "DejaVu Sans Mono", "PT Mono", Menlo, monospace; font-size: 9pt; }
+  .head { display: flex; justify-content: space-between; gap: 6mm; align-items: flex-start;
+          border-bottom: 3px double var(--ink); padding-bottom: 4mm; }
+  .meta { color: var(--muted); font-size: 9pt; }
+  .note { border: 1.5px solid var(--ink); padding: 2mm 3mm; margin: 4mm 0; font-weight: bold; font-size: 9.5pt; }
+  .stamp { flex: none; border: 3px double currentColor; padding: 2mm 4mm; transform: rotate(-8deg); text-align: center;
+           font-weight: bold; font-size: 12pt; text-transform: uppercase; margin: 3mm 2mm 0 0; max-width: 62mm; }
+  .stamp small { display: block; font: 7.5pt "DejaVu Sans Mono", monospace; text-transform: none; margin-top: 1mm; }
+  table { width: 100%; border-collapse: collapse; margin: 1mm 0 2mm; page-break-inside: auto; }
+  tr { page-break-inside: avoid; }
+  th, td { text-align: left; vertical-align: top; padding: 1.4mm 1.8mm; border-bottom: 1px solid var(--line); }
+  th { font-size: 8.5pt; color: var(--muted); font-weight: normal; text-transform: uppercase; letter-spacing: .03em; }
+  table.req td.k { width: 38%; color: var(--muted); }
+  table.reg { font-size: 8.8pt; } table.reg tr.active td { background: rgba(255,255,255,.55); }
+  .text { white-space: pre-wrap; border-left: 3px solid var(--ink); padding: 1mm 0 1mm 3mm; margin: 2mm 0; }
+  mark { background: var(--mark); color: inherit; padding: 0 .3mm; }
+  .ev { margin: 0 0 2.5mm; padding-left: 3mm; border-left: 2px solid var(--line); page-break-inside: avoid; }
+  .ev b { text-transform: uppercase; font-size: 9pt; }
+  .chips { padding: 0; margin: 0; list-style: none; } .chips li { display: inline-block; border: 1px solid var(--ink);
+           padding: 0 2mm; margin: 0 1mm 1mm 0; font-size: 8.5pt; }
+  .counts td { text-align: center; } .counts td b { display: block; font-size: 12pt; }
+  .hint { color: var(--muted); font-size: 9pt; }
+  a { color: inherit; }
+  .bar { display: flex; gap: 8px; justify-content: flex-end; margin: 0 0 4mm; font: 10pt Arial, sans-serif; }
+  .bar button, .bar a { border: 1.5px solid var(--ink); background: #fff; padding: 6px 12px; cursor: pointer; text-decoration: none; color: var(--ink); }
+  .warn { background: #FBE7BF; border: 1px solid #D98E04; padding: 6px 10px; font: 9.5pt Arial, sans-serif; }
+</style>
+</head>
+<body>
+{% if html_mode %}
+<div class="bar noprint">
+  {% if not pdf_ok %}<span class="warn">{{ T("PDF на сервере недоступен (WeasyPrint не установлен) — распечатайте страницу или сохраните её как PDF.", "Серверде PDF қолжетімсіз (WeasyPrint орнатылмаған) — бетті басып шығарыңыз немесе PDF ретінде сақтаңыз.") }}</span>{% endif %}
+  <button type="button" onclick="window.print()">{{ T("Печать / PDF", "Басып шығару / PDF") }}</button>
+</div>
+{% endif %}
+
+<div class="head">
+  <div>
+    <div class="meta mono">ADAL BASPANA · {{ T("СПРАВКА", "АНЫҚТАМА") }}
+      {% if c.kind == "listing" %}№ {{ c.no }}{% else %}{{ T("ПО ЗАСТРОЙЩИКУ", "ҚҰРЫЛЫС САЛУШЫ БОЙЫНША") }}{% endif %}</div>
+    {% if c.kind == "listing" %}
+      <h1>{{ T("Предварительная проверка объявления", "Хабарландыруды алдын ала тексеру") }}</h1>
+    {% else %}
+      <h1>{{ c.names|join(" / ") or c.bin }}</h1>
+      <div class="mono">{{ T("БИН", "БСН") }} {{ c.bin }}</div>
+    {% endif %}
+    <div class="meta">{{ T("Сформирована", "Қалыптастырылды") }}: <span class="mono">{{ c.generated }}</span> (UTC+{{ tz_hours }})</div>
+  </div>
+  {% if c.stamp %}<div class="stamp" style="color: {{ c.stamp.color }}">{{ c.stamp.kk if L else c.stamp.ru }}
+    <small>{{ T("уровень проверки", "тексеру деңгейі") }}: {{ tr(c.risk_l) }}</small></div>{% endif %}
+</div>
+<div class="note">{{ tr(c.note) }}</div>
+
+{% if c.kind == "listing" %}
+<h2>{{ T("Реквизиты", "Деректемелер") }}</h2>
+<table class="req">
+  <tr><td class="k">{{ T("Объявление", "Хабарландыру") }}</td><td class="v">{{ c.listing_id or "—" }}</td></tr>
+  <tr><td class="k">{{ T("Источник", "Көзі") }}</td><td>{{ tr(c.source_l) }}</td></tr>
+  <tr><td class="k">{{ T("Дата объявления (дата сверки с реестром)", "Хабарландыру күні (тізіліммен салыстыру күні)") }}</td><td class="v">{{ c.listing_date }}</td></tr>
+  <tr><td class="k">{{ T("Принято в журнал", "Журналға қабылданды") }}</td><td class="v">{{ c.received }}</td></tr>
+  <tr><td class="k">{{ T("ЖК / корпус", "ТҮК / корпус") }}</td><td>{{ c.complex_label or "—" }}{% if c.complex_id %} <span class="mono">({{ c.complex_id }})</span>{% endif %}</td></tr>
+  <tr><td class="k">{{ T("Сопоставление", "Сәйкестендіру") }}</td><td>{{ tr(c.match_l) }}{% if c.complex_id %} · <span class="mono">{{ c.match_confidence }}</span>{% endif %}</td></tr>
+  <tr><td class="k">{{ T("Застройщик по реестру", "Тізілім бойынша құрылыс салушы") }}</td><td>{{ c.developer or "—" }}{% if c.developer_bin %} · <span class="mono">{{ T("БИН", "БСН") }} {{ c.developer_bin }}</span>{% endif %}</td></tr>
+  <tr><td class="k">{{ T("Уровень проверки", "Тексеру деңгейі") }}</td><td><b>{{ tr(c.risk_l) }}</b></td></tr>
+  <tr><td class="k">{{ T("Признаки", "Белгілер") }}</td><td>{% if c.flags %}<ul class="chips">{% for f, l in c.flags %}<li>{{ l[L] }}</li>{% endfor %}</ul>{% else %}—{% endif %}</td></tr>
+</table>
+
+<h2>{{ T("Текст объявления", "Хабарландыру мәтіні") }}</h2>
+<p class="hint">{{ T("Контакты скрыты при приёме: <phone>, <name>, <url>. Жёлтым — точные цитаты, на которых основан вывод.", "Байланыс деректері қабылдау кезінде жасырылды: <phone>, <name>, <url>. Сары түспен — қорытындыға негіз болған нақты дәйексөздер.") }}</p>
+<div class="text">{% for s, m in c.segments %}{% if m %}<mark>{{ s }}</mark>{% else %}{{ s }}{% endif %}{% endfor %}</div>
+
+<h2>{{ T("Доказательства", "Дәлелдер") }}</h2>
+{% for e in c.evidence %}
+  <div class="ev">
+    <b>{{ tr(e.flag_l) }}</b> <span class="mono hint">{{ e.flag }}</span><br>
+    {% if e.kind == "text" %}{{ T("Цитата из текста", "Мәтіннен дәйексөз") }}: «<mark>{{ e.quote }}</mark>»
+    {% elif e.kind == "registry" %}{{ T("Запись реестра", "Тізілім жазбасы") }} <span class="mono">{{ e.source_ref }}</span>, {{ e.complex_id }}:
+      {{ e.field_l[L] }} = «{{ e.value_l[L] }}»{% if e.row %} · {{ T("период", "кезең") }} <span class="mono">{{ e.row.from }} — {{ e.row.to or T("открыт", "ашық") }}</span>{% if e.row.document_ref %} · {{ T("документ", "құжат") }} <span class="mono">{{ e.row.document_ref }}</span>{% endif %}{% endif %}
+    {% elif e.kind == "calculation" %}{{ T("Расчёт", "Есеп") }}: <span class="mono">{{ "{:,.0f}".format(e.price_kzt).replace(",", " ") }} ₸ / {{ e.area_m2 }} м² = {{ "{:,.0f}".format(e.price_per_m2).replace(",", " ") }} ₸/м²</span>;
+      {{ T("медиана района", "аудан медианасы") }} <span class="mono">{{ e.district_id }}</span>, <span class="mono">{{ e.month }}</span>: <span class="mono">{{ "{:,.0f}".format(e.median_kzt_m2).replace(",", " ") }} ₸/м²</span>{% if e.ratio %} ({{ "%.1f"|format(e.ratio) }}%){% endif %}
+    {% elif e.kind == "lookup" %}{{ T("Поиск в реестре не дал совпадений по ключам", "Тізілімнен кілттер бойынша сәйкестік табылмады") }}: <span class="mono">{% for k, v in e["keys"].items() %}{{ k }}={{ v }}{{ "; " if not loop.last }}{% endfor %}</span>
+    {% endif %}
+  </div>
+{% else %}
+  <p class="hint">{{ T("Доказательств нет: признаков риска не найдено.", "Дәлел жоқ: тәуекел белгілері табылмады.") }}</p>
+{% endfor %}
+
+{% if c.law %}
+<h2>{{ T("Почему это важно", "Неліктен маңызды") }}</h2>
+{% for f, x in c.law.items() %}
+  <div class="ev"><b>{{ f }}</b>{% if x.articles %} · {{ x.articles|join(", ") }}{% endif %}
+    {% if (x.explanation_kk if L else x.explanation_ru) %}<br>{{ x.explanation_kk if L else x.explanation_ru }}{% endif %}
+    {% if x.source_url %}<br><a class="mono" href="{{ x.source_url }}">{{ x.source_url }}</a>{% endif %}</div>
+{% endfor %}
+{% endif %}
+
+<h2>{{ T("Записи реестра по корпусу", "Корпус бойынша тізілім жазбалары") }}</h2>
+{% if c.registry %}{{ regtable(c.registry) }}
+{% else %}<p class="hint">{{ T("Объект не сопоставлен с реестром — записей нет.", "Нысан тізіліммен сәйкестендірілмеді — жазба жоқ.") }}</p>{% endif %}
+
+{% else %}
+<h2>{{ T("Корпуса застройщика в реестре на", "Құрылыс салушының тізілімдегі корпустары,") }} {{ c.today }}</h2>
+{% for cx in c.corpus %}
+  <p><b>{{ cx.label }}</b> <span class="mono">({{ cx.complex_id }})</span></p>
+  {{ regtable(cx.rows) }}
+{% endfor %}
+
+<h2>{{ T("Проверенные объявления", "Тексерілген хабарландырулар") }}</h2>
+<table class="counts">
+  <thead><tr><th>{{ T("Период", "Кезең") }}</th><th>{{ T("Всего", "Барлығы") }}</th>{% for r in risk_order %}<th>{{ tr(RISK.get(r)) }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for days in (7, 30) %}{% set w = c.windows[days] %}
+    <tr><td>{{ days }} {{ T("дней", "күн") }}</td><td><b>{{ w.total }}</b></td>{% for r in risk_order %}<td><b>{{ w.risks.get(r, 0) }}</b></td>{% endfor %}</tr>
+  {% endfor %}</tbody>
+</table>
+{% set w = c.windows[30] %}
+{% if w.flags %}<p>{{ T("Признаки за 30 дней", "30 күндегі белгілер") }}:</p>
+<ul class="chips">{% for f, n in w.flags %}<li>{{ tr(FLAG.get(f)) }} · {{ n }}</li>{% endfor %}</ul>{% endif %}
+
+<h2>{{ T("Объявления с уровнем «красный» и «жёлтый» за 30 дней", "30 күндегі «қызыл» және «сары» деңгейлі хабарландырулар") }}</h2>
+{% if c.listings %}
+<table>
+  <thead><tr><th>№</th><th>{{ T("Принято", "Қабылданды") }}</th><th>{{ T("Уровень", "Деңгей") }}</th><th>{{ T("ЖК / корпус", "ТҮК / корпус") }}</th><th>{{ T("Цитата", "Дәйексөз") }}</th></tr></thead>
+  <tbody>{% for r in c.listings %}
+    <tr><td class="mono">{{ r.id }}</td><td class="mono">{{ r.received }}</td><td>{{ tr(RISK.get(r.risk)) }}</td>
+      <td>{{ r.complex_label }}</td><td>{{ snip(r) }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% if c.listings_more %}<p class="hint">{{ T("И ещё", "Тағы") }} {{ c.listings_more }}.</p>{% endif %}
+{% else %}<p class="hint">{{ T("Нет.", "Жоқ.") }}</p>{% endif %}
+<p class="hint">{{ T("Только данные юрлица из реестра; тексты объявлений обезличены. Справка не содержит оценки застройщика.", "Тек тізілімдегі заңды тұлға деректері; хабарландыру мәтіндері иесіздендірілген. Анықтамада құрылыс салушыны бағалау жоқ.") }}</p>
+{% endif %}
+</body>
+</html>
