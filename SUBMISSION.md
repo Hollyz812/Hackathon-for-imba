@@ -1,6 +1,6 @@
 # Submission — Adal Baspana «Рентген сделки»
 
-* Репозиторий: TODO(команда)
+* Репозиторий: https://github.com/Hollyz812/Hackathon-for-imba (финальный коммит — TODO(команда) перед сдачей)
 * Запуск у жюри:
   ```bash
   docker build -t adal .

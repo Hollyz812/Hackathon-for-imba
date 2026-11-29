@@ -1,1 +1,1 @@
-Положите сюда бриф трека как `brief.pdf` (CLAUDE.md ссылается на `docs/brief.pdf`).
+Бриф трека: [`brief.pdf`](brief.pdf) (AI Hackathon 2026, Актау, трек Adal Baspana). CLAUDE.md ссылается на него.
