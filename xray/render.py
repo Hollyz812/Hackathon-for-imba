@@ -35,6 +35,17 @@ STAMPS = {
     "not_applicable": ((122, 122, 122), "ДОМ ВВЕДЁН", "ҮЙ ПАЙДАЛАНУҒА БЕРІЛДІ"),
 }
 
+# §17.4 contract stamp: the TYPE of the document, never an assessment → one neutral ink colour for every type.
+CONTRACT_INK = (46, 58, 135)    # #2E3A87
+CONTRACT_STAMPS = {   # TODO(kk-review)
+    "equity_participation": (CONTRACT_INK, "ДОГОВОР ДОЛЕВОГО УЧАСТИЯ", "ҮЛЕСТІК ҚАТЫСУ ШАРТЫ"),
+    "preliminary_sale": (CONTRACT_INK, "ПРЕДВАРИТЕЛЬНЫЙ ДОГОВОР", "АЛДЫН АЛА ШАРТ"),
+    "booking": (CONTRACT_INK, "ДОГОВОР БРОНИРОВАНИЯ", "БРОНДАУ ШАРТЫ"),
+    "investment_or_share": (CONTRACT_INK, "ИНВЕСТИЦИОННЫЙ / ПАЕВОЙ", "ИНВЕСТИЦИЯЛЫҚ / ПАЙЛЫҚ"),
+    "sale": (CONTRACT_INK, "КУПЛЯ-ПРОДАЖА ГОТОВОГО ЖИЛЬЯ", "ДАЙЫН ҮЙДІ САТЫП АЛУ-САТУ"),
+    "unknown": (CONTRACT_INK, "ТИП НЕ ОПРЕДЕЛЁН", "ТҮРІ АНЫҚТАЛМАДЫ"),
+}
+
 # fonts with Cyrillic + Kazakh letters (ә ғ қ ң ө ұ ү һ і); Docker: fonts-dejavu-core
 FONT_CANDIDATES = {
     "stamp": ["/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf",
@@ -153,9 +164,10 @@ def _fit(draw: ImageDraw.ImageDraw, s: str, kind: str, max_w: int, start: int) -
     return font(kind, 8)
 
 
-def stamp(risk: str, note: Optional[str] = None, width: int = 460) -> Image.Image:
-    """RGBA stamp: double frame, two lines (ru / kk), small note (source_ref · record date), rotated."""
-    color, ru, kk = STAMPS.get(risk, STAMPS["insufficient_data"])
+def stamp(risk: str, note: Optional[str] = None, width: int = 460, spec: Optional[tuple] = None) -> Image.Image:
+    """RGBA stamp: double frame, two lines (ru / kk), small note (source_ref · record date), rotated.
+    `spec` = (color, ru, kk) overrides the risk stamp (contract type stamp, §17.4)."""
+    color, ru, kk = spec or STAMPS.get(risk, STAMPS["insufficient_data"])
     w = width
     h = int(w * (0.42 if note else 0.36))
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -194,9 +206,10 @@ def stamp_note(prediction: dict, record_date: Optional[dt.date] = None) -> Optio
 
 
 # ---------------------------------------------------------------------------------------------- compose
-def _band(width: int, risk: str, note: Optional[str], caption: Optional[str]) -> tuple[Image.Image, Image.Image]:
+def _band(width: int, risk: str, note: Optional[str], caption: Optional[str],
+          spec: Optional[tuple] = None) -> tuple[Image.Image, Image.Image]:
     sw = max(240, min(900, int(width * 0.42)))
-    st = stamp(risk, note, sw)
+    st = stamp(risk, note, sw, spec)
     band_h = int(st.height * 0.82)
     band = Image.new("RGB", (width, band_h), PAPER)
     d = ImageDraw.Draw(band)
@@ -211,20 +224,24 @@ def _band(width: int, risk: str, note: Optional[str], caption: Optional[str]) ->
 
 
 def render(image: Image.Image, prediction: dict, words: list[dict], text: Optional[str] = None,
-           note: Optional[str] = None, caption: Optional[str] = None, band: bool = True) -> Image.Image:
+           note: Optional[str] = None, caption: Optional[str] = None, band: bool = True,
+           spans: Optional[list[tuple[int, int]]] = None, stamp_spec: Optional[tuple] = None) -> Image.Image:
+    """`spans` (already validated quote spans) replace the prediction's quotes – used by the contract check."""
     from .ocr import join_words
     if text is None:
         text = join_words([dict(w) for w in words])
-    img = draw_markers(image.convert("RGB"), marked_boxes(words, quote_spans(prediction, text)))
+    if spans is None:
+        spans = quote_spans(prediction, text)
+    img = draw_markers(image.convert("RGB"), marked_boxes(words, spans))
     risk = prediction.get("risk", "insufficient_data")
     note = note if note is not None else stamp_note(prediction)
     if not band:
-        st = stamp(risk, note, max(240, min(900, int(img.width * 0.42))))
+        st = stamp(risk, note, max(240, min(900, int(img.width * 0.42))), stamp_spec)
         out = img.convert("RGBA")
         m = max(8, img.width // 40)
         out.alpha_composite(st, (max(0, img.width - st.width - m), m))
         return out.convert("RGB")
-    top, st = _band(img.width, risk, note, caption)
+    top, st = _band(img.width, risk, note, caption, stamp_spec)
     out = Image.new("RGBA", (img.width, top.height + img.height), PAPER + (255,))
     out.paste(top, (0, 0))
     out.paste(img, (0, top.height))

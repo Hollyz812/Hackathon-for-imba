@@ -108,12 +108,12 @@ class LLMStats:
 
 
 # ------------------------------------------------------------------ cache
-def cache_key(model: str, text: str) -> str:
-    return hashlib.sha256((model + "\x00" + PROMPT_VERSION + "\x00" + text).encode("utf-8")).hexdigest()
+def cache_key(model: str, text: str, version: str = PROMPT_VERSION) -> str:
+    return hashlib.sha256((model + "\x00" + version + "\x00" + text).encode("utf-8")).hexdigest()
 
 
-def cache_get(cfg: LLMConfig, text: str) -> Optional[list]:
-    p = os.path.join(cfg.cache_dir, cache_key(cfg.model, text) + ".json")
+def cache_get(cfg: LLMConfig, text: str, version: str = PROMPT_VERSION) -> Optional[list]:
+    p = os.path.join(cfg.cache_dir, cache_key(cfg.model, text, version) + ".json")
     if not os.path.exists(p):
         return None
     try:
@@ -123,12 +123,12 @@ def cache_get(cfg: LLMConfig, text: str) -> Optional[list]:
         return None
 
 
-def cache_put(cfg: LLMConfig, text: str, items: list) -> None:
+def cache_put(cfg: LLMConfig, text: str, items: list, version: str = PROMPT_VERSION) -> None:
     try:
         os.makedirs(cfg.cache_dir, exist_ok=True)
-        p = os.path.join(cfg.cache_dir, cache_key(cfg.model, text) + ".json")
+        p = os.path.join(cfg.cache_dir, cache_key(cfg.model, text, version) + ".json")
         with open(p, "w", encoding="utf-8") as f:
-            json.dump({"model": cfg.model, "prompt_version": PROMPT_VERSION, "items": items}, f, ensure_ascii=False)
+            json.dump({"model": cfg.model, "prompt_version": version, "items": items}, f, ensure_ascii=False)
     except OSError as e:
         warn(f"llm cache write failed: {e}")
 
@@ -184,13 +184,14 @@ def _messages(text: str) -> list[dict]:
     return msgs
 
 
-async def _call_anthropic(client: httpx.AsyncClient, cfg: LLMConfig, text: str, stats: LLMStats) -> str:
+async def _call_anthropic(client: httpx.AsyncClient, cfg: LLMConfig, text: str, stats: LLMStats,
+                          system: str = SYSTEM_PROMPT, messages: Optional[list] = None) -> str:
     headers = {"x-api-key": cfg.api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
     body: dict = {
         "model": cfg.model,
         "max_tokens": 2048,
-        "system": [{"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}],
-        "messages": _messages(text),
+        "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+        "messages": messages if messages is not None else _messages(text),
         "output_config": {"effort": cfg.effort},
     }
     # Sampling params (temperature) are rejected by current Claude models; determinism comes from the cache.
@@ -209,10 +210,11 @@ async def _call_anthropic(client: httpx.AsyncClient, cfg: LLMConfig, text: str, 
     return "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
 
 
-async def _call_openai(client: httpx.AsyncClient, cfg: LLMConfig, text: str, stats: LLMStats) -> str:
+async def _call_openai(client: httpx.AsyncClient, cfg: LLMConfig, text: str, stats: LLMStats,
+                       system: str = SYSTEM_PROMPT, messages: Optional[list] = None) -> str:
     headers = {"authorization": f"Bearer {cfg.api_key}", "content-type": "application/json"}
     body = {"model": cfg.model, "temperature": 0, "max_tokens": 600,
-            "messages": [{"role": "system", "content": SYSTEM_PROMPT}] + _messages(text)}
+            "messages": [{"role": "system", "content": system}] + (messages if messages is not None else _messages(text))}
     r = await client.post(f"{cfg.base_url}/chat/completions", headers=headers, json=body)
     r.raise_for_status()
     data = r.json()
@@ -290,3 +292,24 @@ def classify(texts: dict[str, str], cfg: Optional[LLMConfig] = None) -> tuple[di
                  + "; ".join(stats.errors))
     stats.seconds = time.monotonic() - t0
     return out, stats
+
+
+def complete(cfg: LLMConfig, system: str, messages: list, stats: Optional[LLMStats] = None) -> str:
+    """One synchronous call with the same timeout / retries (used by §17.4 contract check). Raises on failure."""
+    stats = stats or LLMStats()
+    call = _call_anthropic if cfg.provider == "anthropic" else _call_openai
+
+    async def run() -> str:
+        async with httpx.AsyncClient(timeout=TIMEOUT_S) as client:
+            for attempt in range(RETRIES + 1):
+                try:
+                    stats.calls += 1
+                    return await call(client, cfg, "", stats, system=system, messages=messages)
+                except Exception:  # noqa: BLE001
+                    if attempt == RETRIES:
+                        stats.failures += 1
+                        raise
+                    await asyncio.sleep(0.5 * (2 ** attempt))
+        raise RuntimeError("unreachable")
+
+    return asyncio.run(run())

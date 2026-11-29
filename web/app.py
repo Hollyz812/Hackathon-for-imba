@@ -15,13 +15,14 @@ from fastapi.templating import Jinja2Templates
 
 import re
 
+from adal import contract as contract_mod
 from adal.db import Store, utcnow
 from adal.io import warn
 from adal.law import law_for
 from adal.models import parse_date
 from xray import render as render_mod
 from xray.ocr import OCRUnavailable
-from xray.service import Checker, CheckResult, split_advice, verdict
+from xray.service import Checker, CheckResult, ContractResult, split_advice, verdict
 
 from . import journal, passport
 
@@ -186,3 +187,56 @@ def developer_page(request: Request, bin_: str):
     if d is None:
         return templates.TemplateResponse(request, "notfound.html", {**ctx, "what": bin_}, status_code=404)
     return templates.TemplateResponse(request, "developer.html", {**ctx, "d": d})
+
+
+# -- §17.4 contract check (not stored: a contract carries personal data) -----------------------------
+PAGE_MAX_W = 1400
+
+
+def _jpeg_data_url(img) -> str:
+    import io
+    if img.width > PAGE_MAX_W:
+        img = img.resize((PAGE_MAX_W, round(img.height * PAGE_MAX_W / img.width)))
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, format="JPEG", quality=85, optimize=True)
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def contract_labels() -> dict:
+    return {"type": contract_mod.TYPE_LABEL, "req": contract_mod.REQ_LABEL, "basis": contract_mod.BASIS_LABEL,
+            "status": contract_mod.STATUS_LABEL,
+            "stamp": {k: [v[1], v[2]] for k, v in render_mod.CONTRACT_STAMPS.items()}}
+
+
+def contract_payload(res: ContractResult) -> dict:
+    if res.garbage:
+        return {"garbage": True, "source": res.source, "text": res.text, "ocr_quality": res.ocr_quality}
+    return {"garbage": False, "source": res.source, "text": res.text, "spans": res.spans(), "check": res.check,
+            "pages": [_jpeg_data_url(p) for p in res.pages], "marked_pages": res.marked_pages(),
+            "page_count": res.page_count, "date": res.date.isoformat() if res.date else None, "note": res.note,
+            "caption": res.caption, "ocr_quality": res.ocr_quality, "labels": contract_labels()}
+
+
+@app.get("/contract", response_class=HTMLResponse)
+def contract_page(request: Request):
+    return templates.TemplateResponse(request, "contract.html", {"page": "contract", "info": checker.registry_info()})
+
+
+@app.post("/api/contract")
+async def api_contract(text: str = Form(""), file: Optional[UploadFile] = File(None), date: str = Form("")):
+    d = parse_date(date) or dt.date.today()
+    if file is not None and file.filename:
+        data = await file.read()
+        if len(data) > MAX_UPLOAD:
+            raise HTTPException(413, "Файл больше 15 МБ")
+        try:
+            res = await run_in_threadpool(checker.check_contract_file, data, d)
+        except OCRUnavailable as e:
+            return JSONResponse({"error": "ocr_unavailable", "detail": str(e)}, status_code=503)
+        except Exception as e:  # noqa: BLE001  – broken image / PDF
+            return JSONResponse({"error": "bad_file", "detail": str(e)}, status_code=400)
+    elif text.strip():
+        res = await run_in_threadpool(checker.check_contract_text, text, d)
+    else:
+        raise HTTPException(400, "Нужен текст договора, фото или PDF")
+    return Response(orjson.dumps(contract_payload(res)), media_type="application/json")

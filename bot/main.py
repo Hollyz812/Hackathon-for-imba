@@ -20,14 +20,16 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
 from aiogram.filters import Command, CommandObject, CommandStart
-from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import (BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto,
+                           Message)
 
 from adal.config import env
 from adal.db import Store
 from adal.io import warn
 from adal.models import parse_date
 from xray.ocr import OCRUnavailable
-from xray.service import Checker, CheckResult, split_advice, verdict
+from adal.contract import BASIS_LABEL, REQ_LABEL, STATUS_LABEL, TYPE_LABEL
+from xray.service import Checker, CheckResult, ContractResult, split_advice, verdict
 from xray.stt import STTUnavailable
 
 router = Router()
@@ -37,7 +39,8 @@ MAX_RESULTS = 500
 HELP = (
     "<b>Рентген сделки</b> — проверка объявления о квартире в новостройке по реестру.\n"
     "Пришлите текст объявления, скриншот/фото или голосовое сообщение.\n"
-    "Дата проверки — сегодня; другая: <code>/date 2026-11-27</code>, сброс: <code>/date reset</code>.\n\n"
+    "Дата проверки — сегодня; другая: <code>/date 2026-11-27</code>, сброс: <code>/date reset</code>.\n"
+    "Проверить договор: <code>/contract</code>, затем фото или текст договора. PDF всегда проверяется как договор.\n\n"
     # TODO(kk-review)
     "<b>Мәміле рентгені</b> — жаңа үйдегі пәтер туралы хабарландыруды тізілім бойынша тексеру.\n"
     "Хабарландыру мәтінін, скриншотты/фотоны немесе дауыстық хабарламаны жіберіңіз."
@@ -153,11 +156,106 @@ async def send_result(message: Message, res: CheckResult, status: Optional[Messa
     await message.answer(advice_html(res.prediction, "ru"), reply_markup=keyboard(rid, "ru"))
 
 
+# -- §17.4 contracts ----------------------------------------------------------------------------
+CONTRACT_MODE: set[int] = set()     # chats whose next photo / text is a contract (after /contract)
+MAX_PAGE_PHOTOS = 4                 # first page + up to 3 more pages with markers
+CHECK_MARK = {True: "✅", False: "❌", None: "➖"}
+CMP_FIELD = {"developer_bin": "БИН", "developer": "Застройщик", "basis": "Основание"}
+
+
+def _d(iso: Optional[str]) -> str:
+    return dt.date.fromisoformat(iso).strftime("%d.%m.%Y") if iso else "—"
+
+
+def contract_html(c: dict) -> str:
+    """Facts only: type (by title) with quote, found / missing requisites, registry on the contract date."""
+    e = html.escape
+    lines = [f"<b>📄 {e(TYPE_LABEL[c['contract_type']][0])}</b>"]
+    if c.get("type_quote"):
+        lines.append(f"Заголовок: «{e(' '.join(c['type_quote'].split()))}»")
+    lines.append("<i>Тип определён по тексту документа. Это не оценка законности договора.</i>\n")
+    found = []
+    if c.get("developer_name"):
+        found.append(f"• Застройщик: {e(c['developer_name'])}")
+    if c.get("developer_bin"):
+        found.append(f"• БИН: <code>{e(c['developer_bin'])}</code>")
+    if c.get("contract_date"):
+        found.append(f"• Дата договора: {_d(c['contract_date'])}")
+    for r in c.get("basis_refs_found") or []:
+        found.append(f"• Основание: «{e(' '.join(r['quote'].split()))}»")
+    if found:
+        lines += ["<b>Найдено в тексте:</b>"] + found
+    if c.get("missing"):
+        lines += ["<b>Не найдено в тексте:</b>"] + [f"• {e(REQ_LABEL[k][0])}" for k in c["missing"]]
+    reg = c.get("registry")
+    if reg:
+        lines.append(f"\n<b>Реестр на {_d(reg['on_date'])}:</b> {e(reg['label'])}")
+        if reg.get("active"):
+            st = STATUS_LABEL.get(reg.get("construction_status") or "unknown", ("—",))[0]
+            bs = BASIS_LABEL.get(reg.get("basis_status") or "unknown", ("—",))[0]
+            doc = f" {reg['document_ref']}" if reg.get("document_ref") else ""
+            lines.append(f"Стадия: {e(st)}; основание: {e(bs + doc)} ({e(reg.get('source_ref') or '—')})")
+        for x in c.get("registry_checks") or []:
+            lines.append(f"{CHECK_MARK[x['same']]} {CMP_FIELD.get(x['field'], x['field'])}: договор "
+                         f"{e(x.get('contract') or '—')} / реестр {e(x.get('registry') or '—')}")
+    else:
+        lines.append("\nОбъект в реестре не найден — сверка недоступна.")
+    qs = c.get("questions_ru") or []
+    if qs:
+        lines.append("\n<b>Вопросы застройщику / продавцу:</b>")
+        lines.append("<pre>" + e("\n".join(f"{i}. {q}" for i, q in enumerate(qs, 1))) + "</pre>")
+    return "\n".join(lines)[:4000]
+
+
+async def send_contract(message: Message, res: ContractResult, status: Optional[Message] = None) -> None:
+    if res.garbage:
+        shown = html.escape(res.text.strip()[:3000]) or "—"
+        msg = ("Не удалось уверенно распознать текст договора. Вот что получилось:\n"
+               f"<pre>{shown}</pre>\nПришлите текст договора сообщением после /contract.")
+        if status is not None:
+            await _edit(status, msg)
+        else:
+            await message.answer(msg)
+        return
+    if status is not None:
+        await _edit(status, "📄 Договор проверен.")
+    pages = [0] + [i for i in res.marked_pages() if i != 0][:MAX_PAGE_PHOTOS - 1]
+    cap = html.escape((TYPE_LABEL[res.check["contract_type"]][0] + "\n" + res.caption)[:1000])
+    if len(pages) == 1:
+        await message.answer_photo(BufferedInputFile(res.png(0), "contract.png"), caption=cap)
+    else:
+        media = [InputMediaPhoto(media=BufferedInputFile(res.png(i), f"page{i + 1}.png"),
+                                 caption=cap if n == 0 else None) for n, i in enumerate(pages)]
+        await message.answer_media_group(media)
+    await message.answer(contract_html(res.check))
+
+
+async def _contract_file(message: Message, file) -> None:
+    status = await message.answer("📄 Распознаю договор…")
+    buf = await message.bot.download(file)
+    try:
+        res = await asyncio.to_thread(checker.check_contract_file, buf.getvalue(), check_date(message.chat.id))
+    except OCRUnavailable:
+        await _edit(status, "Распознавание фото и PDF сейчас недоступно. Пришлите текст договора после /contract.")
+        return
+    except ValueError:
+        await _edit(status, "Не удалось открыть файл. Пришлите PDF или фото договора.")
+        return
+    await send_contract(message, res, status)
+
+
 # -- commands -----------------------------------------------------------------------------------
 @router.message(CommandStart())
 @router.message(Command("help"))
 async def cmd_start(message: Message) -> None:
     await message.answer(HELP)
+
+
+@router.message(Command("contract"))
+async def cmd_contract(message: Message) -> None:
+    CONTRACT_MODE.add(message.chat.id)
+    await message.answer("Пришлите фото, PDF или текст договора — проверю тип документа, реквизиты застройщика "
+                         "и основание по реестру. Это не оценка законности договора.")
 
 
 @router.message(Command("date"))
@@ -178,6 +276,11 @@ async def cmd_date(message: Message, command: CommandObject) -> None:
 # -- inputs -------------------------------------------------------------------------------------
 @router.message(F.text & ~F.text.startswith("/"))
 async def on_text(message: Message) -> None:
+    if message.chat.id in CONTRACT_MODE:
+        CONTRACT_MODE.discard(message.chat.id)
+        res = await asyncio.to_thread(checker.check_contract_text, message.text, check_date(message.chat.id))
+        await send_contract(message, res)
+        return
     status = await message.answer("🔎 Проверяю…")
     res = await asyncio.to_thread(checker.check_text, message.text, check_date(message.chat.id))
     await send_result(message, res, status)
@@ -201,12 +304,25 @@ async def _image(message: Message, file) -> None:
 
 @router.message(F.photo)
 async def on_photo(message: Message) -> None:
+    if message.chat.id in CONTRACT_MODE:
+        CONTRACT_MODE.discard(message.chat.id)
+        await _contract_file(message, message.photo[-1])
+        return
     await _image(message, message.photo[-1])
 
 
 @router.message(F.document)
 async def on_document(message: Message) -> None:
-    if not (message.document.mime_type or "").startswith("image/"):
+    mime = message.document.mime_type or ""
+    if mime == "application/pdf" or (message.document.file_name or "").lower().endswith(".pdf"):
+        CONTRACT_MODE.discard(message.chat.id)          # a PDF is always a contract
+        await _contract_file(message, message.document)
+        return
+    if message.chat.id in CONTRACT_MODE and mime.startswith("image/"):
+        CONTRACT_MODE.discard(message.chat.id)
+        await _contract_file(message, message.document)
+        return
+    if not mime.startswith("image/"):
         await message.answer("Пришлите картинку (скриншот/фото), текст или голосовое сообщение.")
         return
     await _image(message, message.document)

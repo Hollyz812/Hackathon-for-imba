@@ -16,6 +16,7 @@ from typing import Optional
 
 from PIL import Image
 
+from adal import contract as contract_mod
 from adal import flags_llm, flags_rules
 from adal.config import env
 from adal.models import Listing
@@ -69,7 +70,98 @@ class CheckResult:
         return render_mod.quote_spans(self.prediction, self.text)
 
 
-class Checker:
+# ---------------------------------------------------------------------------------------------- §17.4 contracts
+@dataclass
+class ContractResult:
+    source: str                         # text | image | pdf
+    text: str
+    check: dict                         # ContractCheck as dict
+    pages: list = field(default_factory=list)          # rendered page images (first page carries the stamp band)
+    words: list = field(default_factory=list)          # per page
+    garbage: bool = False
+    ocr_quality: Optional[float] = None
+    date: Optional[dt.date] = None
+    page_count: int = 0
+    caption: str = ""
+    note: Optional[str] = None
+
+    def png(self, i: int = 0) -> bytes:
+        buf = io.BytesIO()
+        self.pages[i].save(buf, format="PNG", optimize=True)
+        return buf.getvalue()
+
+    def spans(self) -> list[tuple[int, int]]:
+        """Quote spans, only if every quote is verified against the text."""
+        cc = contract_mod.ContractCheck.model_validate(self.check)
+        if contract_mod.validate_contract(cc, self.text):
+            return []
+        return sorted({(q.start, q.end) for q in cc.quotes})
+
+    def marked_pages(self) -> list[int]:
+        sp = self.spans()
+        return [i for i, ws in enumerate(self.words) if render_mod.marked_boxes(ws, sp)]
+
+
+def _contract_meta(cc: dict, date: dt.date) -> tuple[Optional[str], str]:
+    reg = cc.get("registry") or {}
+    note = None
+    if reg.get("source_ref"):
+        rec = dt.date.fromisoformat(reg["valid_from"]).strftime("%d.%m.%Y") if reg.get("valid_from") else None
+        note = " · ".join(x for x in (reg["source_ref"], rec) if x)
+    when = dt.date.fromisoformat(cc["check_date"])
+    caption = (f"Договор от {when:%d.%m.%Y}" if cc.get("contract_date") else "Дата договора не найдена") + \
+        " · " + (f"реестр: {reg['label']}" if reg else "объект в реестре не найден")
+    return note, caption
+
+
+class ContractChecker:
+    """Mixin for Checker: contract text / photo / PDF → ContractResult."""
+
+    def check_contract(self, text: str, date: Optional[dt.date] = None) -> dict:
+        cc = contract_mod.check_contract(text, self.ctx.registry, today=date or dt.date.today(), use_llm=self.use_llm)
+        return cc.model_dump()
+
+    def _render_contract(self, res: ContractResult, images: list) -> None:
+        cc = res.check
+        res.note, res.caption = _contract_meta(cc, res.date)
+        spec = render_mod.CONTRACT_STAMPS.get(cc["contract_type"], render_mod.CONTRACT_STAMPS["unknown"])
+        spans = res.spans()
+        out = []
+        for i, (img, ws) in enumerate(zip(images, res.words)):
+            if i == 0:
+                out.append(render_mod.render(img, {}, ws, text=res.text, note=res.note, caption=res.caption,
+                                             spans=spans, stamp_spec=spec))
+            else:
+                out.append(render_mod.draw_markers(img.convert("RGB"), render_mod.marked_boxes(ws, spans)))
+        res.pages = out
+
+    def check_contract_text(self, text: str, date: Optional[dt.date] = None) -> ContractResult:
+        date = date or dt.date.today()
+        res = ContractResult("text", text, self.check_contract(text, date), date=date, page_count=1)
+        card, words = render_mod.text_card(text, title=f"ТЕКСТ ДОГОВОРА · {date:%d.%m.%Y}")
+        res.words = [words]
+        self._render_contract(res, [card])
+        return res
+
+    def check_contract_file(self, data: bytes, date: Optional[dt.date] = None) -> ContractResult:
+        date = date or dt.date.today()
+        if ocr_mod.is_pdf(data):
+            source, images = "pdf", ocr_mod.pdf_pages(data)
+        else:
+            source, images = "image", [ocr_mod.load_image(data)]
+        text, per_page = ocr_mod.ocr_pages(images)
+        flat = [w for ws in per_page for w in ws]
+        q = ocr_mod.quality(text, flat)
+        if ocr_mod.is_garbage(text, flat):
+            return ContractResult(source, text, {}, words=per_page, garbage=True, ocr_quality=q, date=date,
+                                  page_count=len(images))
+        res = ContractResult(source, text, self.check_contract(text, date), words=per_page, ocr_quality=q, date=date,
+                             page_count=len(images))
+        self._render_contract(res, images)
+        return res
+
+
+class Checker(ContractChecker):
     def __init__(self, registry: Optional[str] = None, prices: Optional[str] = None, use_llm: bool = True):
         self.registry_path = registry or env("ADAL_REGISTRY") or "data/registry.csv"
         self.prices_path = prices or env("ADAL_PRICES") or "data/market_prices.csv"

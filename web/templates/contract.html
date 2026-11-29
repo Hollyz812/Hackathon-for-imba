@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Проверка договора{% endblock %}
+{% block main %}
+<section class="sheet intake">
+  <h1 data-i18n="c_title">Проверить договор</h1>
+  <p class="lead" data-i18n="c_lead">Вставьте текст договора или загрузите фото / PDF (несколько страниц).</p>
+  <form id="contractForm" autocomplete="off">
+    <div class="input-grid">
+      <textarea id="text" name="text" rows="8" data-i18n-ph="c_ph" placeholder="Например: ДОГОВОР БРОНИРОВАНИЯ КВАРТИРЫ № … ТОО «…», БИН …"></textarea>
+      <label id="drop" class="drop" tabindex="0">
+        <input id="file" type="file" accept="image/*,application/pdf,.pdf" hidden>
+        <span class="drop-icon" aria-hidden="true">⤓</span>
+        <span class="drop-text" data-i18n="c_drop">Перетащите фото или PDF договора сюда или нажмите</span>
+        <img id="preview" alt="" hidden>
+        <span id="fileName" class="mono small" hidden></span>
+        <button id="clearFile" type="button" class="link" hidden data-i18n="clear_file">убрать файл</button>
+      </label>
+    </div>
+    <details class="extra">
+      <summary data-i18n="c_date">Дата для реестра, если в договоре нет даты</summary>
+      <div class="extra-grid">
+        <label><span data-i18n="f_date">Дата</span><input type="date" name="date" id="date"></label>
+      </div>
+    </details>
+    <div class="actions">
+      <button type="submit" class="btn primary" id="submitBtn" data-i18n="c_check">Проверить договор</button>
+      <span id="status" class="status" role="status"></span>
+    </div>
+  </form>
+</section>
+
+<section id="case" class="case" hidden aria-live="polite">
+  <div class="case-head sheet">
+    <div class="case-meta mono"><span data-i18n="c_doc">ДОКУМЕНТ</span> · <span id="caseDate"></span></div>
+    <h2 id="ctype"></h2>
+    <p id="ctypeQuote" class="head"></p>
+    <p class="hint" data-i18n="c_not_legal">Тип документа определён по его тексту. Это не оценка законности договора.</p>
+    <div id="stamp" class="stamp contract" aria-hidden="true"><b class="s1"></b><b class="s2"></b><small class="s3 mono"></small></div>
+  </div>
+  <div class="case-grid">
+    <div class="sheet original">
+      <h3 data-i18n="original">Оригинал</h3>
+      <div id="origText" class="orig-text"></div>
+      <div id="pages" class="pages" hidden></div>
+      <p class="hint" data-i18n="hint_marks">Жёлтым выделены точные цитаты, на которых основан вывод.</p>
+    </div>
+    <aside class="sheet details">
+      <h3 data-i18n="c_found">Найдено в тексте</h3>
+      <dl id="found" class="req"></dl>
+      <h3 data-i18n="c_missing">Не найдено в тексте</h3>
+      <ul id="missing" class="missing"></ul>
+      <h3 data-i18n="c_registry">Реестр</h3>
+      <div id="registry"></div>
+    </aside>
+  </div>
+  <div class="sheet questions">
+    <h3 data-i18n="questions">Вопросы продавцу и застройщику</h3>
+    <ol id="questions"></ol>
+    <div class="actions">
+      <button id="copyQ" type="button" class="btn" data-i18n="copy_q">Скопировать вопросы</button>
+      <a id="download" class="btn ghost" download="rentgen-dogovora.jpg" data-i18n="download">Скачать карточку</a>
+    </div>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/contract.js"></script>{% endblock %}

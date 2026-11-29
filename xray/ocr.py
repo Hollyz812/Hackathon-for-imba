@@ -99,6 +99,50 @@ def ocr(image: Union[str, bytes, Image.Image], lang: Optional[str] = None) -> tu
     return text, words
 
 
+# ---------------------------------------------------------------------------- §17.4 PDF (several pages)
+MAX_PDF_PAGES = 10
+PDF_DPI = 200
+PAGE_SEP = "\n\n"
+
+
+def is_pdf(data: bytes) -> bool:
+    return data[:5] == b"%PDF-"
+
+
+def pdf_pages(data: bytes, dpi: int = PDF_DPI, max_pages: int = MAX_PDF_PAGES) -> list[Image.Image]:
+    """PDF → page images (pdf2image + poppler-utils). Only the first `max_pages` pages."""
+    try:
+        from pdf2image import convert_from_bytes
+        from pdf2image.exceptions import PDFInfoNotInstalledError, PDFPageCountError, PDFSyntaxError
+    except ImportError as e:
+        raise OCRUnavailable("pdf2image is not installed") from e
+    try:
+        pages = convert_from_bytes(data, dpi=dpi, first_page=1, last_page=max_pages)
+    except PDFInfoNotInstalledError as e:
+        raise OCRUnavailable("poppler-utils is not installed (PDF)") from e
+    except (PDFPageCountError, PDFSyntaxError) as e:
+        raise ValueError(f"broken PDF: {e}") from e
+    return [p.convert("RGB") for p in pages]
+
+
+def ocr_pages(images: list[Image.Image], lang: Optional[str] = None) -> tuple[str, list[list[dict]]]:
+    """OCR every page; pages are joined by PAGE_SEP, word offsets point into the joined text."""
+    parts, per_page, pos = [], [], 0
+    for i, img in enumerate(images):
+        if i:
+            parts.append(PAGE_SEP)
+            pos += len(PAGE_SEP)
+        t, ws = ocr(img, lang)
+        for w in ws:
+            w["char_start"] += pos
+            w["char_end"] += pos
+            w["page"] = i
+        parts.append(t)
+        pos += len(t)
+        per_page.append(ws)
+    return "".join(parts), per_page
+
+
 def quality(text: str, words: list[dict]) -> float:
     """0..1: share of letter-heavy words weighted by tesseract confidence. < 0.45 ≈ garbage."""
     if not words:
