@@ -20,7 +20,21 @@
   <div class="now-box b-unknown"><b>{{ t("На сегодня", "Бүгін") }}, {{ p.today }}:</b>
     {{ t("действующей записи в реестре нет", "тізілімде қолданыстағы жазба жоқ") }}</div>
   {% endif %}
+  {% if follow_url %}
+  <p class="actions"><a class="btn" href="{{ follow_url }}" target="_blank" rel="noopener">{{ t("🔔 Следить за этим домом в Telegram", "🔔 Осы үйді Telegram-да бақылау") }}</a></p>
+  {% endif %}
 </section>
+
+{% if events %}
+<section class="sheet">
+  <h3>{{ t("Изменения реестра", "Тізілімдегі өзгерістер") }}</h3>
+  <ul class="events">
+    {% for e in events %}
+    <li><span class="mono small">{{ e.when or "—" }}</span> {{ t(e.ru, e.kk) }}{% if e.source_ref %} <span class="mono small">({{ e.source_ref }})</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 
 <section class="sheet">
   <h3>{{ t("Записи реестра по датам", "Тізілім жазбалары күндер бойынша") }}</h3>

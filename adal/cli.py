@@ -175,6 +175,48 @@ def db_import(listings: str = typer.Option(...), predictions: str = typer.Option
     print(f"[adal] db-import: {n} checks → {store.path}", file=sys.stderr)
 
 
+@app.command("registry-diff")
+def registry_diff(old: str = typer.Option(...), new: str = typer.Option(...)):
+    """§17.5: events between two registry versions, one JSON per line on stdout."""
+    from .registry_diff import diff
+    for e in diff(load_registry(old), load_registry(new)):
+        print(json.dumps(e, ensure_ascii=False))
+
+
+@app.command("registry-apply")
+def registry_apply(new: str = typer.Option(..., help="new registry CSV from the team"),
+                   registry: str = typer.Option("data/registry.csv", help="working registry (replaced)"),
+                   history: str = typer.Option("data/registry_history"),
+                   db: Optional[str] = typer.Option(None)):
+    """§17.5: archive both versions, store events for subscribers, replace the working registry."""
+    import os
+    from .db import Store, utcnow
+    from .registry_diff import archive, diff, replace_file
+    if not os.path.exists(new):
+        warn(f"registry-apply: new registry not found: {new}")
+        raise typer.Exit(2)
+    new_reg = load_registry(new)
+    if not new_reg.rows:
+        warn(f"registry-apply: {new} has no rows – nothing applied")
+        raise typer.Exit(2)
+    now = utcnow()
+    old_reg = load_registry(registry) if os.path.exists(registry) else load_registry(None)
+    if os.path.exists(registry):
+        archive(registry, history, now)
+    version = archive(new, history, now)
+    events = diff(old_reg, new_reg)
+    labels = {cid: c.label for cid, c in {**old_reg.complexes, **new_reg.complexes}.items()}
+    store = Store(db)
+    store.add_events(events, version, labels, now)
+    if os.path.abspath(new) != os.path.abspath(registry):
+        replace_file(new, registry)
+    subs = sum(len(store.subscribers(cid)) for cid in {e["complex_id"] for e in events})
+    for e in events:
+        print(json.dumps(e, ensure_ascii=False))
+    print(f"[adal] registry-apply: {len(events)} event(s), version {version}, {subs} subscription(s) to notify; "
+          f"working registry → {registry}", file=sys.stderr)
+
+
 @app.command()
 def schemas(out_dir: str = "schemas"):
     """Regenerate JSON Schemas from the pydantic models."""

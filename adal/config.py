@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import Optional
 
 _LOADED: dict[str, str] | None = None
@@ -16,7 +17,12 @@ def _load(path: str = ".env") -> dict[str, str]:
                 if not line or line.startswith("#") or "=" not in line:
                     continue
                 k, v = line.split("=", 1)
-                out[k.strip()] = v.strip().strip('"').strip("'")
+                v = v.strip()
+                if v[:1] in ('"', "'") and v[1:].find(v[0]) >= 0:     # quoted value: keep everything inside
+                    v = v[1:1 + v[1:].find(v[0])]
+                else:                                                 # unquoted: drop an inline « # comment»
+                    v = re.split(r"\s+#", v, maxsplit=1)[0].strip() if not v.startswith("#") else ""
+                out[k.strip()] = v
     except OSError:
         pass
     return out

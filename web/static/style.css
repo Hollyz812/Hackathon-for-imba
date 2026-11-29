@@ -226,3 +226,6 @@ section.sheet + section, section + section.sheet { margin-top: 16px; }
 .cmp tr.same td:last-child { color: var(--green); }
 .muted { color: var(--muted); }
 .page-contract .details .req { grid-template-columns: minmax(90px, 38%) minmax(0, 1fr); }
+/* registry events on the house passport (§17.5) */
+.events { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.events li { border-left: 3px solid var(--blue); padding-left: 10px; }

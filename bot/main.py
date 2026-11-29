@@ -18,7 +18,7 @@ from typing import Optional
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto,
                            Message)
@@ -27,6 +27,7 @@ from adal.config import env
 from adal.db import Store
 from adal.io import warn
 from adal.models import parse_date
+from adal.registry_diff import START_PREFIX, group_events, group_message, parse_start_payload, start_payload
 from xray.ocr import OCRUnavailable
 from adal.contract import BASIS_LABEL, REQ_LABEL, STATUS_LABEL, TYPE_LABEL
 from xray.service import Checker, CheckResult, ContractResult, split_advice, verdict
@@ -40,14 +41,15 @@ HELP = (
     "<b>Рентген сделки</b> — проверка объявления о квартире в новостройке по реестру.\n"
     "Пришлите текст объявления, скриншот/фото или голосовое сообщение.\n"
     "Дата проверки — сегодня; другая: <code>/date 2026-11-27</code>, сброс: <code>/date reset</code>.\n"
-    "Проверить договор: <code>/contract</code>, затем фото или текст договора. PDF всегда проверяется как договор.\n\n"
+    "Проверить договор: <code>/contract</code>, затем фото или текст договора. PDF всегда проверяется как договор.\n"
+    "Дома, за которыми вы следите: <code>/subs</code>.\n\n"
     # TODO(kk-review)
     "<b>Мәміле рентгені</b> — жаңа үйдегі пәтер туралы хабарландыруды тізілім бойынша тексеру.\n"
     "Хабарландыру мәтінін, скриншотты/фотоны немесе дауыстық хабарламаны жіберіңіз."
 )
 BTN = {  # TODO(kk-review)
-    "ru": {"q": "📋 Скопировать вопросы", "lang": "ҚАЗ", "fwd": "📨 Переслать семье"},
-    "kk": {"q": "📋 Сұрақтарды көшіру", "lang": "РУС", "fwd": "📨 Отбасыға жіберу"},
+    "ru": {"q": "📋 Скопировать вопросы", "lang": "ҚАЗ", "fwd": "📨 Переслать семье", "sub": "🔔 Следить за этим домом"},
+    "kk": {"q": "📋 Сұрақтарды көшіру", "lang": "РУС", "fwd": "📨 Отбасыға жіберу", "sub": "🔔 Осы үйді бақылау"},
 }
 Q_TITLE = {"ru": "Вопросы продавцу / застройщику:", "kk": "Сатушыға / құрылыс салушыға сұрақтар:"}
 FWD = {"ru": "Проверка объявления о квартире (Adal Baspana)", "kk": "Пәтер туралы хабарландыруды тексеру (Adal Baspana)"}
@@ -77,13 +79,16 @@ def advice_html(pred: dict, lang: str) -> str:
     return f"<b>{html.escape(verdict(pred.get('risk', ''), lang))}</b>\n\n{html.escape(adv)}"
 
 
-def keyboard(rid: str, lang: str) -> InlineKeyboardMarkup:
+def keyboard(rid: str, lang: str, follow: bool = False) -> InlineKeyboardMarkup:
     b = BTN[lang]
-    return InlineKeyboardMarkup(inline_keyboard=[
+    rows = [
         [InlineKeyboardButton(text=b["q"], callback_data=f"q:{rid}"),
          InlineKeyboardButton(text=b["lang"], callback_data=f"l:{rid}")],
         [InlineKeyboardButton(text=b["fwd"], callback_data=f"f:{rid}")],
-    ])
+    ]
+    if follow:  # §17.5: only when the listing is matched to a registry complex
+        rows.append([InlineKeyboardButton(text=b["sub"], callback_data=f"s:{rid}")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def photo_caption(res: CheckResult, lang: str = "ru") -> str:
@@ -134,13 +139,17 @@ async def play_trace(status: Message, trace: list[dict]) -> None:
 _store: Optional[Store] = None
 
 
+def get_store() -> Store:
+    global _store
+    if _store is None:
+        _store = Store()
+    return _store
+
+
 def save_check(res: CheckResult) -> Optional[int]:
     """Anonymize + store the check in var/adal.db (§17.2); never breaks the reply."""
-    global _store
     try:
-        if _store is None:
-            _store = Store()
-        return _store.save_check(res.text, res.prediction, source="bot", registry=checker.ctx.registry,
+        return get_store().save_check(res.text, res.prediction, source="bot", registry=checker.ctx.registry,
                                  listing_date=res.date)
     except Exception as e:  # noqa: BLE001
         warn(f"bot: could not store the check: {e!r}")
@@ -153,7 +162,8 @@ async def send_result(message: Message, res: CheckResult, status: Optional[Messa
     save_check(res)
     rid = remember(res)
     await message.answer_photo(BufferedInputFile(res.png(), "xray.png"), caption=photo_caption(res))
-    await message.answer(advice_html(res.prediction, "ru"), reply_markup=keyboard(rid, "ru"))
+    await message.answer(advice_html(res.prediction, "ru"),
+                         reply_markup=keyboard(rid, "ru", bool(res.prediction.get("complex_id"))))
 
 
 # -- §17.4 contracts ----------------------------------------------------------------------------
@@ -247,8 +257,109 @@ async def _contract_file(message: Message, file) -> None:
 # -- commands -----------------------------------------------------------------------------------
 @router.message(CommandStart())
 @router.message(Command("help"))
-async def cmd_start(message: Message) -> None:
+async def cmd_start(message: Message, command: Optional[CommandObject] = None) -> None:
+    cid = parse_start_payload(command.args if command else None)
+    if cid:   # deep link from the web «Дело»: t.me/<bot>?start=sub_<complex_id>
+        await message.answer(subscribe_text(message.chat.id, cid))
+        return
     await message.answer(HELP)
+
+
+# -- §17.5 subscriptions ------------------------------------------------------------------------
+NOTIFY_EVERY_S = 10
+
+
+def complex_label(cid: str) -> str:
+    c = checker.ctx.registry.complexes.get(cid)
+    return c.label if c else cid
+
+
+def subscribe_text(chat_id: int, cid: str) -> str:
+    if cid not in checker.ctx.registry.complexes:
+        return "Этого корпуса нет в текущем реестре — подписаться нельзя."
+    try:
+        new = get_store().subscribe(chat_id, cid)
+    except Exception as e:  # noqa: BLE001
+        warn(f"bot: subscribe failed: {e!r}")
+        return "Не получилось сохранить подписку, попробуйте позже."
+    label = html.escape(complex_label(cid))
+    if not new:
+        return f"Вы уже следите за домом: {label}. Список: /subs"
+    return (f"🔔 Следим за домом: <b>{label}</b>. Пришлю сообщение, когда в реестре изменится стадия, основание "
+            "или застройщик (с источником записи). Список и отписка: /subs\n"
+            f"Осы үйді бақылаймыз: <b>{label}</b>. Тізілімде өзгеріс болса, хабарлаймын.")
+
+
+def subs_keyboard(cids: list[str]) -> Optional[InlineKeyboardMarkup]:
+    rows = []
+    for cid in cids:
+        p = start_payload(cid)
+        if p and len(p) <= 62:
+            rows.append([InlineKeyboardButton(text=f"✖ {complex_label(cid)}"[:60], callback_data=f"u:{p[len(START_PREFIX):]}")])
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+
+
+@router.message(Command("subs"))
+async def cmd_subs(message: Message) -> None:
+    cids = get_store().subscriptions(message.chat.id)
+    if not cids:
+        await message.answer("Вы пока ни за одним домом не следите. Проверьте объявление и нажмите «🔔 Следить за этим домом».")
+        return
+    body = "\n".join(f"• {html.escape(complex_label(c))}" for c in cids)
+    await message.answer(f"<b>Вы следите за домами:</b>\n{body}\n\nНажмите, чтобы отписаться:",
+                         reply_markup=subs_keyboard(cids))
+
+
+@router.callback_query(F.data.startswith("u:"))
+async def cb_unsubscribe(cb: CallbackQuery) -> None:
+    cid = parse_start_payload(START_PREFIX + (cb.data or "")[2:])
+    if cid and get_store().unsubscribe(cb.message.chat.id, cid):
+        await cb.answer("Отписались: " + complex_label(cid)[:150])
+        cids = get_store().subscriptions(cb.message.chat.id)
+        await cb.message.edit_reply_markup(reply_markup=subs_keyboard(cids))
+    else:
+        await cb.answer()
+
+
+def notification_messages(pending: list[dict]) -> list[tuple[int, list[int], str]]:
+    """(chat_id, event ids, text) — one message per chat × complex × valid_from × source_ref."""
+    by_chat: dict[int, list[dict]] = {}
+    for p in pending:
+        by_chat.setdefault(p["chat_id"], []).append(p)
+    out = []
+    for chat, evs in by_chat.items():
+        for g in group_events(evs):
+            label = g[0].get("label") or complex_label(g[0]["complex_id"])
+            ru, kk = group_message(label, g, "ru"), group_message(label, g, "kk")
+            out.append((chat, [e["id"] for e in g], f"🔔 <b>Реестр</b>\n{html.escape(ru)}\n\n{html.escape(kk)}"))
+    return out
+
+
+async def deliver_once(bot: Bot) -> int:
+    sent = 0
+    store = get_store()
+    for chat, ids, text in notification_messages(store.pending_notifications()):
+        try:
+            await bot.send_message(chat, text)
+            store.mark_sent(ids, chat)
+            sent += 1
+        except TelegramRetryAfter as e:
+            await asyncio.sleep(e.retry_after)
+            break
+        except (TelegramBadRequest, TelegramForbiddenError) as e:   # chat gone / bot blocked: do not retry forever
+            warn(f"bot: notify {chat} failed: {e!r}")
+            store.mark_sent(ids, chat, status="failed")
+    return sent
+
+
+async def notifier(bot: Bot) -> None:
+    """§17.5: registry-apply writes events to the DB; this loop delivers them to subscribers."""
+    while True:
+        try:
+            await deliver_once(bot)
+        except Exception as e:  # noqa: BLE001
+            warn(f"bot: notifier error: {e!r}")
+        await asyncio.sleep(NOTIFY_EVERY_S)
 
 
 @router.message(Command("contract"))
@@ -366,6 +477,16 @@ async def cb_questions(cb: CallbackQuery) -> None:
     await cb.answer()
 
 
+@router.callback_query(F.data.startswith("s:"))
+async def cb_subscribe(cb: CallbackQuery) -> None:
+    got = _stored(cb)
+    if not got or not got[1].pred.get("complex_id"):
+        await cb.answer("Результат устарел — пришлите объявление ещё раз.", show_alert=True)
+        return
+    await cb.message.answer(subscribe_text(cb.message.chat.id, got[1].pred["complex_id"]))
+    await cb.answer()
+
+
 @router.callback_query(F.data.startswith("l:"))
 async def cb_lang(cb: CallbackQuery) -> None:
     got = _stored(cb)
@@ -374,7 +495,8 @@ async def cb_lang(cb: CallbackQuery) -> None:
         return
     rid, st = got
     st.lang = "kk" if st.lang == "ru" else "ru"
-    await cb.message.edit_text(advice_html(st.pred, st.lang), reply_markup=keyboard(rid, st.lang))
+    await cb.message.edit_text(advice_html(st.pred, st.lang),
+                               reply_markup=keyboard(rid, st.lang, bool(st.pred.get("complex_id"))))
     await cb.answer()
 
 
@@ -401,6 +523,7 @@ async def main() -> None:
     dp.include_router(router)
     info = checker.registry_info()
     print(f"[bot] registry: {info['complexes']} complexes, snapshot {info['snapshot']}", file=sys.stderr)
+    asyncio.create_task(notifier(bot))
     await dp.start_polling(bot)
 
 

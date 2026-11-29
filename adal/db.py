@@ -111,3 +111,66 @@ class Store:
             rs = c.execute(f"SELECT * FROM listings_checked WHERE complex_id IN ({q}) AND received_at >= ?"
                            " ORDER BY received_at DESC, id DESC", (*ids, iso(since))).fetchall()
         return [self._row(r) for r in rs]
+
+    # -- §17.5 subscriptions and registry events -------------------------------------------------
+    def subscribe(self, chat_id: int, complex_id: str, now: Optional[dt.datetime] = None) -> bool:
+        """True if a new subscription was created."""
+        with closing(self.connect()) as c:
+            cur = c.execute("INSERT OR IGNORE INTO subscriptions (chat_id, complex_id, created_at) VALUES (?,?,?)",
+                            (int(chat_id), complex_id, iso(now or utcnow())))
+            c.commit()
+            return cur.rowcount > 0
+
+    def unsubscribe(self, chat_id: int, complex_id: str) -> bool:
+        with closing(self.connect()) as c:
+            cur = c.execute("DELETE FROM subscriptions WHERE chat_id = ? AND complex_id = ?", (int(chat_id), complex_id))
+            c.commit()
+            return cur.rowcount > 0
+
+    def subscriptions(self, chat_id: int) -> list[str]:
+        with closing(self.connect()) as c:
+            rs = c.execute("SELECT complex_id FROM subscriptions WHERE chat_id = ? ORDER BY created_at, complex_id",
+                           (int(chat_id),)).fetchall()
+        return [r[0] for r in rs]
+
+    def subscribers(self, complex_id: str) -> list[int]:
+        with closing(self.connect()) as c:
+            rs = c.execute("SELECT chat_id FROM subscriptions WHERE complex_id = ? ORDER BY chat_id", (complex_id,))
+            return [r[0] for r in rs.fetchall()]
+
+    def add_events(self, events: list[dict], version: str, labels: Optional[dict] = None,
+                   now: Optional[dt.datetime] = None) -> list[int]:
+        ts = iso(now or utcnow())
+        ids = []
+        with closing(self.connect()) as c:
+            for e in events:
+                cur = c.execute(
+                    "INSERT INTO events (complex_id, field, old, new, valid_from, source_ref, label, registry_version,"
+                    " created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (e["complex_id"], e["field"], e.get("old"), e.get("new"), e.get("valid_from"), e.get("source_ref"),
+                     (labels or {}).get(e["complex_id"]), version, ts))
+                ids.append(int(cur.lastrowid))
+            c.commit()
+        return ids
+
+    def events_for(self, complex_id: str, limit: int = 50) -> list[dict]:
+        with closing(self.connect()) as c:
+            rs = c.execute("SELECT * FROM events WHERE complex_id = ? ORDER BY created_at DESC, id LIMIT ?", (complex_id, limit))
+            return [dict(r) for r in rs.fetchall()]
+
+    def pending_notifications(self, limit: int = 200) -> list[dict]:
+        """(event × subscriber) pairs not delivered yet; only events created after the subscription."""
+        with closing(self.connect()) as c:
+            rs = c.execute(
+                "SELECT e.*, s.chat_id AS chat_id FROM events e JOIN subscriptions s ON s.complex_id = e.complex_id"
+                " AND s.created_at <= e.created_at"
+                " LEFT JOIN notifications n ON n.event_id = e.id AND n.chat_id = s.chat_id"
+                " WHERE n.event_id IS NULL ORDER BY s.chat_id, e.id LIMIT ?", (limit,)).fetchall()
+        return [dict(r) for r in rs]
+
+    def mark_sent(self, event_ids: Iterable[int], chat_id: int, status: str = "sent") -> None:
+        ts = iso(utcnow())
+        with closing(self.connect()) as c:
+            c.executemany("INSERT OR IGNORE INTO notifications (event_id, chat_id, sent_at, status) VALUES (?,?,?,?)",
+                          [(int(i), int(chat_id), ts, status) for i in event_ids])
+            c.commit()

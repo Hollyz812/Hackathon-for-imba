@@ -153,6 +153,8 @@
     document.getElementById("questions").replaceChildren(...data.advice[L].questions.map((q) => el("li", { text: q })));
     const dl = document.getElementById("download");
     if (data.card) { dl.hidden = false; dl.href = data.card; } else dl.hidden = true;
+    const fo = document.getElementById("follow");   // §17.5: deep link into the bot (hidden without TELEGRAM_BOT_USERNAME)
+    if (data.follow_url) { fo.hidden = false; fo.href = data.follow_url; } else fo.hidden = true;
     if (replay) caseEl.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 

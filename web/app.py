@@ -16,7 +16,9 @@ from fastapi.templating import Jinja2Templates
 import re
 
 from adal import contract as contract_mod
+from adal.config import env
 from adal.db import Store, utcnow
+from adal.registry_diff import event_line, follow_url
 from adal.io import warn
 from adal.law import law_for
 from adal.models import parse_date
@@ -81,6 +83,7 @@ def payload(res: CheckResult) -> dict:
         "date": res.date.isoformat() if res.date else None, "ocr_quality": res.ocr_quality,
         "card": _png_data_url(res), "trace": res.trace,
         "law": law_for(pred.get("flags") or []),     # §17.3: only fields the team has filled
+        "follow_url": follow_url(pred.get("complex_id"), env("TELEGRAM_BOT_USERNAME")),   # §17.5
     }
 
 
@@ -176,7 +179,15 @@ def complex_page(request: Request, complex_id: str):
     ctx = {"page": "complex", "info": checker.registry_info(), **_labels()}
     if p is None:
         return templates.TemplateResponse(request, "notfound.html", {**ctx, "what": complex_id}, status_code=404)
-    return templates.TemplateResponse(request, "complex.html", {**ctx, "p": p})
+    events = []
+    try:
+        for e in get_store().events_for(complex_id, 20):
+            events.append({"when": passport._d(dt.date.fromisoformat(e["valid_from"])) if e["valid_from"] else None, "source_ref": e["source_ref"],
+                           "ru": event_line(e, "ru"), "kk": event_line(e, "kk")})
+    except Exception as e:  # noqa: BLE001
+        warn(f"web: events unavailable: {e!r}")
+    return templates.TemplateResponse(request, "complex.html", {
+        **ctx, "p": p, "events": events, "follow_url": follow_url(complex_id, env("TELEGRAM_BOT_USERNAME"))})
 
 
 @app.get("/developer/{bin_}", response_class=HTMLResponse)

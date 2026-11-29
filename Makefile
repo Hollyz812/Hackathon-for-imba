@@ -6,7 +6,7 @@ OUT      ?= predictions_val.jsonl
 LABELS   ?= data/labels_val.jsonl
 BASELINE_OUT ?= baseline_val.jsonl
 
-.PHONY: predict test metrics baseline metrics-baseline schemas bot web db-import
+.PHONY: predict test metrics baseline metrics-baseline schemas bot web db-import registry-apply demo-registry-update
 
 predict:   ; "$(PYTHON)" -m adal.cli check --listings "$(LISTINGS)" --registry "$(REGISTRY)" --prices "$(PRICES)" --out "$(OUT)" && "$(PYTHON)" -m adal.cli validate --listings "$(LISTINGS)" --predictions "$(OUT)"
 test:      ; "$(PYTHON)" -m pytest -q
@@ -18,3 +18,7 @@ schemas:   ; "$(PYTHON)" -m adal.cli schemas
 PORT     ?= 8000
 bot:       ; ADAL_REGISTRY="$(REGISTRY)" ADAL_PRICES="$(PRICES)" "$(PYTHON)" -m bot.main
 web:       ; ADAL_REGISTRY="$(REGISTRY)" ADAL_PRICES="$(PRICES)" "$(PYTHON)" -m uvicorn web.app:app --host 0.0.0.0 --port $(PORT)
+# §17.5: the registry changes only from the team's CSV (NEW=...); web/bot reload it, the bot notifies subscribers
+NEW      ?= data/demo/registry_next.csv
+registry-apply: ; "$(PYTHON)" -m adal.cli registry-apply --new "$(NEW)" --registry "$(REGISTRY)"
+demo-registry-update: ; "$(PYTHON)" -m adal.cli registry-apply --new data/demo/registry_next.csv --registry "$(REGISTRY)"
