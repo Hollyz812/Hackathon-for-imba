@@ -58,6 +58,10 @@ docker run --rm -v "$PWD":/app adal make predict \
 
 > TODO(команда): источники данных и метод сбора; кто и как размечал, спорные случаи.
 
+Сейчас в `data/listings_train.jsonl` — 20 синтетических объявлений команды (`SYN-001…020`, `source = synthetic`,
+ru / kk / смешанные / kk латиницей, контакты уже заменены на `<phone>`/`<name>`/`<url>`). По ним настроены правила §7.
+Разметки к ним (`labels_train.jsonl`) пока нет; `listings_val.jsonl` — за командой.
+
 **Инструменты для данных команды** (бриф §6):
 * `adal anonymize --in raw.jsonl --out data/listings_train.jsonl` (`make anonymize RAW=… LISTINGS=…`): оставляет
   только поля входа §4 (колонки автора, ссылки на профиль и т. п. отбрасываются и перечисляются), телефоны, имена
