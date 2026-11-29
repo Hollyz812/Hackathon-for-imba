@@ -135,6 +135,9 @@ def _run(listing: Listing, ctx: Context, hits: Optional[list] = None, match=None
         dev_text=dev.quote if dev else None, dev_registry=row.developer if row else None,
         lookup_keys=m.lookup_keys(), missing=missing,
         building_missing=m.building_missing and m.status == "matched",
+        candidate_label=(ctx.registry.complexes[m.candidates[0]].label
+                         if m.status != "matched" and m.building_missing and len(m.candidates) == 1
+                         and m.candidates[0] in ctx.registry.complexes else None),
     )
     ru, kk = advice.build(actx)
     st = State(text, date, m, row, cstatus, basis, scope, pk, anomaly, dev, missing, listing)

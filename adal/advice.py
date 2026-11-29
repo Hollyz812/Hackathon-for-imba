@@ -35,6 +35,8 @@ MISSING_RU = {
 Q_RU = {
     "address": "Какой точный адрес и номер корпуса/очереди у продаваемой квартиры?",
     "building": "Какой номер корпуса/блока? В реестре у этого ЖК их несколько.",
+    "building_one": "Какой номер корпуса/блока? Подтвердите его документом: без номера корпуса нельзя сверить основание "
+                    "по реестру.",
     "contract": "Какой договор вы подпишете (ДДУ с гарантией, договор купли-продажи) и кто в нём сторона-продавец?",
     "payment": "Какую сумму, кому и на какой счёт нужно перечислить — застройщику, в банк (эскроу) или посреднику?",
     "basis": "Назовите документ-основание: разрешение акимата на привлечение денег дольщиков или гарантию "
@@ -68,6 +70,7 @@ class AdviceCtx:
     lookup_keys: dict = field(default_factory=dict)
     missing: list[str] = field(default_factory=list)
     building_missing: bool = False
+    candidate_label: Optional[str] = None     # single registry candidate without a building binding (brief §4.2)
 
 
 def fmt_money(v: float) -> str:
@@ -100,7 +103,7 @@ def questions(c: AdviceCtx) -> list[str]:
         q += ["payment", "address"]
     else:
         if c.building_missing or "building" in c.missing:
-            q.append("building")
+            q.append("building_one" if c.candidate_label else "building")
         if "developer_mismatch" in fl:
             q.append("developer")
         if "price_anomaly" in fl:
@@ -170,7 +173,11 @@ def build_ru(c: AdviceCtx) -> str:
                 f"Ключи поиска: {keys_str(c.lookup_keys)}. Запросите у продавца точные реквизиты корпуса.")
     else:
         miss = ", ".join(MISSING_RU[m] for m in c.missing if m in MISSING_RU) or "данные о корпусе"
-        head = f"Недостаточно данных для проверки. Уточните: {miss}."
+        if c.candidate_label:
+            head = (f"Недостаточно данных для проверки: в реестре найден «{c.candidate_label}», но в объявлении не "
+                    f"указан корпус — без него проверить основание нельзя. Уточните: {miss}.")
+        else:
+            head = f"Недостаточно данных для проверки. Уточните: {miss}."
     if sch and c.risk == "insufficient_data":
         head += f" Продавец предлагает {', '.join(sch)} — не платите до проверки корпуса."
     qs = questions(c)

@@ -15,8 +15,11 @@ from .registry import Complex, Registry
 NAME_THRESHOLD = float(os.getenv("ADAL_NAME_THRESHOLD", "88"))
 # Names whose skeleton is shorter than this must match a whole token exactly.
 SHORT_NAME_LEN = 4
-# Policy for «only one building of the ЖК matched, but the listing gives no building number».
-# Documented in README: matched with this confidence and a question about the building in advice.
+# Brief §4.2: «при … единственном кандидате без достоверной привязки к блоку требуется уточнение».
+# One registry candidate found by name / BIN only (no building number confirmed by the registry and no address with
+# a house) → match_status insufficient_data, complex_id null (like «several buildings»); advice names the
+# candidate and asks for the building. False restores the old policy: matched with NAME_ONLY_CONFIDENCE.
+SINGLE_CANDIDATE_NEEDS_BUILDING = True
 NAME_ONLY_CONFIDENCE = 0.7
 
 CONF = {
@@ -198,6 +201,10 @@ class Matcher:
             res.building_missing = not has_bld and not has_addr
             res.via = tuple(via)
             res.reason = "+".join(via)
+            if res.building_missing and SINGLE_CANDIDATE_NEEDS_BUILDING:
+                res.name_hit = cx[cid].label
+                res.status, res.complex_id, res.confidence = "insufficient_data", None, 0.0
+                res.reason = "single candidate without a building binding"
         elif len(cands) > 1:
             res.status = "insufficient_data"
             groups = {cx[c].group for c in cands}

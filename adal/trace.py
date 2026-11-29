@@ -99,6 +99,14 @@ def build_trace(pred: Prediction, st, ctx) -> Trace:
                            f"Тізілімде мына кілттер бойынша нысан жоқ: {_keys(keys)}{tail_kk}",
                            {"keys": keys, "registry_snapshot": snap.isoformat() if snap else None},
                            ref("unknown_object", "lookup")))
+    elif len(m.candidates) == 1 and m.building_missing:
+        c = m.candidates[0]
+        label = f"{reg.complexes[c].label} ({c})" if c in reg.complexes else c
+        steps.append(_step("match", f"Подходит один корпус: {label}, но в объявлении нет ни номера корпуса, ни адреса "
+                                    "с домом — привязка к корпусу не подтверждена, нужен номер корпуса",
+                           f"Бір корпус сәйкес келеді: {label}, бірақ хабарландыруда корпус нөмірі де, үй нөмірі бар "
+                           "мекенжай да жоқ — корпусқа байланыс расталмаған, корпус нөмірі қажет",
+                           {"candidates": list(m.candidates), "keys": m.lookup_keys()}))
     elif len(m.candidates) > 1:
         labels = [f"{reg.complexes[c].label} ({c})" if c in reg.complexes else c for c in m.candidates]
         steps.append(_step("match", "Подходят несколько корпусов: " + "; ".join(labels) + " — нужен номер корпуса",
