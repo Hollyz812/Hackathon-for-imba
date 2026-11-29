@@ -26,9 +26,13 @@
 
 ```bash
 docker build -t adal .
-docker run --rm --env-file .env -v "$PWD":/app adal make predict \
+docker run --rm -v "$PWD":/app adal make predict \
   LISTINGS=data/listings_val.jsonl REGISTRY=data/registry.csv PRICES=data/market_prices.csv OUT=predictions_val.jsonl
 ```
+
+Файл `.env` для запуска не нужен: без него работает режим «только правила», а ответы LLM для val берутся из
+закоммиченного кэша `data/llm_cache/`. Со своим ключом LLM: `cp .env.example .env`, заполнить `LLM_API_KEY`
+и добавить в команду `--env-file .env` (`docker run --rm --env-file .env -v "$PWD":/app adal make predict …`).
 
 Без Docker: `pip install -r requirements.txt`, затем `make predict` / `make test` / `make metrics` / `make baseline`.
 Все пути — переменные Makefile (`LISTINGS REGISTRY PRICES OUT LABELS BASELINE_OUT PYTHON`).
