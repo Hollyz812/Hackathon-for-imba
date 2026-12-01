@@ -18,4 +18,4 @@
   `/journal` журнал специалиста (Excel, карта), `/complex/{id}` паспорт дома, `/developer/{bin}` застройщик, `/case/{id}` дело.
   Бот: `make bot` (нужен `TELEGRAM_BOT_TOKEN` в `.env`).
 * Демо-видео (до 3 минут): https://youtu.be/MfgdO7SGGeI
-* Презентация: TODO(команда) — ссылка или `docs/presentation.pdf`.
+* Презентация: https://canva.link/jn3z7ew04du9sbo
