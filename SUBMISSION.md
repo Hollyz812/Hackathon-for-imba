@@ -17,5 +17,5 @@
 * Демо (веб): `make web` → http://localhost:8000 — `/` проверка объявления, `/contract` проверка договора,
   `/journal` журнал специалиста (Excel, карта), `/complex/{id}` паспорт дома, `/developer/{bin}` застройщик, `/case/{id}` дело.
   Бот: `make bot` (нужен `TELEGRAM_BOT_TOKEN` в `.env`).
-* Демо-видео (до 3 минут): TODO(команда) — ссылка.
+* Демо-видео (до 3 минут): https://youtu.be/MfgdO7SGGeI
 * Презентация: TODO(команда) — ссылка или `docs/presentation.pdf`.
